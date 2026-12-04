@@ -1,0 +1,69 @@
+{
+  "formato": "titula.pagare/0.1",
+  "folio": "TT-01JDQ7Z8K4M2N6P8R0S2T4V6W8",
+  "emisor": {
+    "id": "em_01JDQ7Z8K4M2N6P8R0S2T4V6W9",
+    "rfc": "EJE150101AB1",
+    "nombre": "Acreedora de Ejemplo, S.A. de C.V., SOFOM, E.N.R."
+  },
+  "mencion_pagare": true,
+  "promesa_incondicional": true,
+  "importe": { "monto": "150000.00", "moneda": "MXN" },
+  "importe_en_letra": "Ciento cincuenta mil pesos 00/100 M.N.",
+  "beneficiario": {
+    "tipo": "moral",
+    "nombre": "Acreedora de Ejemplo, S.A. de C.V., SOFOM, E.N.R.",
+    "rfc": "EJE150101AB1"
+  },
+  "suscriptores": [
+    {
+      "persona": {
+        "tipo": "moral",
+        "nombre": "Deudora de Ejemplo, S.A. de C.V.",
+        "rfc": "DEJ180505XY2"
+      },
+      "representante": {
+        "persona": {
+          "tipo": "fisica",
+          "nombre": "Juana Pérez López",
+          "curp": "PELJ800101MDFRPN09"
+        },
+        "poder": {
+          "tipo": "escritura_publica",
+          "numero": "12345",
+          "fecha": "2023-05-10",
+          "fedatario": "Notario Público 00 de la Ciudad de México"
+        }
+      },
+      "nivel_firma": "A2",
+      "contacto": { "correo": "juana@deudora.example", "telefono": "+525500000000" }
+    }
+  ],
+  "avalistas": [
+    {
+      "firmante": {
+        "persona": { "tipo": "fisica", "nombre": "Juana Pérez López", "curp": "PELJ800101MDFRPN09" },
+        "nivel_firma": "A2"
+      },
+      "avalado": "DEJ180505XY2"
+    }
+  ],
+  "vencimiento": { "clase": "dia_fijo", "fecha": "2027-05-27" },
+  "lugar_pago": {
+    "municipio": "Miguel Hidalgo",
+    "entidad": "Ciudad de México",
+    "pais": "MX"
+  },
+  "fecha_suscripcion": "2026-11-27",
+  "lugar_suscripcion": "Ciudad de México",
+  "intereses": {
+    "ordinario": { "tipo": "variable", "valor": "6.50", "periodo": "anual", "referencia": "TIIE_28", "base_dias": 360 },
+    "moratorio": { "tipo": "fija", "valor": "3.00", "periodo": "mensual", "base_dias": 360 }
+  },
+  "plantilla": {
+    "id": "pl_pagare_simple",
+    "version": 1,
+    "hash_texto": { "alg": "sha-256", "valor": "9f2b5c1e0d3a4b6c8e7f9a1b2c3d4e5f60718293a4b5c6d7e8f90123456789ab" }
+  },
+  "referencia_externa": "CRED-000123"
+}

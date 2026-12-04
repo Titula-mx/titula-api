@@ -1,0 +1,158 @@
+[
+  {
+    "formato": "titula.evento/0.1",
+    "id": "ev_01JDQ7Z8K4M2N6P8R0S2T4V6X0",
+    "tipo": "titulo.creado",
+    "folio": "TT-01JDQ7Z8K4M2N6P8R0S2T4V6W8",
+    "secuencia": 1,
+    "ocurrido_en": "2026-11-27T20:00:00Z",
+    "registrado_en": "2026-11-27T20:00:00Z",
+    "actor": {
+      "tipo": "emisor",
+      "id": "em_01JDQ7Z8K4M2N6P8R0S2T4V6W9",
+      "cliente_api": "ca_01JDQ7Z8K4M2N6P8R0S2T4V6X5"
+    },
+    "datos": {
+      "titulo": {
+        "formato": "titula.pagare/0.1",
+        "folio": "TT-01JDQ7Z8K4M2N6P8R0S2T4V6W8",
+        "emisor": {
+          "id": "em_01JDQ7Z8K4M2N6P8R0S2T4V6W9",
+          "rfc": "EJE150101AB1",
+          "nombre": "Acreedora de Ejemplo, S.A. de C.V., SOFOM, E.N.R."
+        },
+        "mencion_pagare": true,
+        "promesa_incondicional": true,
+        "importe": {
+          "monto": "150000.00",
+          "moneda": "MXN"
+        },
+        "importe_en_letra": "Ciento cincuenta mil pesos 00/100 M.N.",
+        "beneficiario": {
+          "tipo": "moral",
+          "nombre": "Acreedora de Ejemplo, S.A. de C.V., SOFOM, E.N.R.",
+          "rfc": "EJE150101AB1"
+        },
+        "suscriptores": [
+          {
+            "persona": {
+              "tipo": "moral",
+              "nombre": "Deudora de Ejemplo, S.A. de C.V.",
+              "rfc": "DEJ180505XY2"
+            },
+            "representante": {
+              "persona": {
+                "tipo": "fisica",
+                "nombre": "Juana Pérez López",
+                "curp": "PELJ800101MDFRPN09"
+              },
+              "poder": {
+                "tipo": "escritura_publica",
+                "numero": "12345",
+                "fecha": "2023-05-10",
+                "fedatario": "Notario Público 00 de la Ciudad de México"
+              }
+            },
+            "nivel_firma": "A2",
+            "contacto": {
+              "correo": "juana@deudora.example",
+              "telefono": "+525500000000"
+            }
+          }
+        ],
+        "avalistas": [
+          {
+            "firmante": {
+              "persona": {
+                "tipo": "fisica",
+                "nombre": "Juana Pérez López",
+                "curp": "PELJ800101MDFRPN09"
+              },
+              "nivel_firma": "A2"
+            },
+            "avalado": "DEJ180505XY2"
+          }
+        ],
+        "vencimiento": {
+          "clase": "dia_fijo",
+          "fecha": "2027-05-27"
+        },
+        "lugar_pago": {
+          "municipio": "Miguel Hidalgo",
+          "entidad": "Ciudad de México",
+          "pais": "MX"
+        },
+        "fecha_suscripcion": "2026-11-27",
+        "lugar_suscripcion": "Ciudad de México",
+        "intereses": {
+          "ordinario": {
+            "tipo": "variable",
+            "valor": "6.50",
+            "periodo": "anual",
+            "referencia": "TIIE_28",
+            "base_dias": 360
+          },
+          "moratorio": {
+            "tipo": "fija",
+            "valor": "3.00",
+            "periodo": "mensual",
+            "base_dias": 360
+          }
+        },
+        "plantilla": {
+          "id": "pl_pagare_simple",
+          "version": 1,
+          "hash_texto": {
+            "alg": "sha-256",
+            "valor": "9f2b5c1e0d3a4b6c8e7f9a1b2c3d4e5f60718293a4b5c6d7e8f90123456789ab"
+          }
+        },
+        "referencia_externa": "CRED-000123"
+      },
+      "hash_titulo": {
+        "alg": "sha-256",
+        "valor": "90fc3133361d337b879caa098667cd9835ba928fa448eb0266b3e4708b3b5a06"
+      }
+    },
+    "hash_anterior": null,
+    "hash": {
+      "alg": "sha-256",
+      "valor": "3988fefceedf75c7fee1a3388d83fd87ada4a4e0b4d2f3c4db64d6921fdeea3c"
+    }
+  },
+  {
+    "formato": "titula.evento/0.1",
+    "id": "ev_01JDQ7Z8K4M2N6P8R0S2T4V6X1",
+    "tipo": "firma.registrada",
+    "folio": "TT-01JDQ7Z8K4M2N6P8R0S2T4V6W8",
+    "secuencia": 2,
+    "ocurrido_en": "2026-11-27T20:05:00Z",
+    "registrado_en": "2026-11-27T20:05:01Z",
+    "actor": {
+      "tipo": "firmante",
+      "id": "fi_suscriptor_1"
+    },
+    "datos": {
+      "rol": "suscriptor",
+      "firmante_id": "fi_suscriptor_1",
+      "nivel_firma": "A2"
+    },
+    "evidencias": [
+      {
+        "tipo": "firma_pades",
+        "hash": {
+          "alg": "sha-256",
+          "valor": "abababababababababababababababababababababababababababababababab"
+        }
+      }
+    ],
+    "hash_anterior": {
+      "alg": "sha-256",
+      "valor": "3988fefceedf75c7fee1a3388d83fd87ada4a4e0b4d2f3c4db64d6921fdeea3c"
+    },
+    "hash": {
+      "alg": "sha-256",
+      "valor": "fd67ea98f0c03be2eb5720f9295ce3055e887e66d1e3f71d51a397f069732207"
+    }
+  }
+]

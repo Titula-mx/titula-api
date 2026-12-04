@@ -1,0 +1,358 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://spec.titula.mx/0.1/titulo-pagare.schema.json",
+  "title": "Pagaré electrónico Titula, formato 0.1",
+  "description": "Contenido de un pagaré tal como queda firmado. Cubre los requisitos del art. 170 LGTOC; el vencimiento sigue el art. 79 LGTOC (aplicable por el art. 174). Este objeto es inmutable una vez firmado por el suscriptor: todo cambio posterior (aval, endoso, pago, cancelación) es un evento, nunca una edición.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "formato",
+    "folio",
+    "emisor",
+    "mencion_pagare",
+    "promesa_incondicional",
+    "importe",
+    "beneficiario",
+    "suscriptores",
+    "vencimiento",
+    "lugar_pago",
+    "fecha_suscripcion",
+    "lugar_suscripcion",
+    "plantilla"
+  ],
+  "properties": {
+    "formato": {
+      "const": "titula.pagare/0.1",
+      "description": "Versión del formato del título. Independiente de la versión de la API: un título firmado conserva su formato para siempre."
+    },
+    "folio": {
+      "type": "string",
+      "pattern": "^TT-[0-9A-HJKMNP-TV-Z]{26}$",
+      "description": "Identificador público del título: prefijo TT- más un ULID. Es lo que se consulta en el verificador."
+    },
+    "emisor": {
+      "$ref": "#/$defs/referenciaEmisor",
+      "description": "Cliente de Titula que originó el título (normalmente el acreedor original). No es parte cambiaria por ese solo hecho."
+    },
+    "mencion_pagare": {
+      "const": true,
+      "description": "Art. 170 fr. I: la palabra 'pagaré' va inserta en el texto. La plantilla la garantiza; este campo deja constancia de que el texto renderizado la contiene."
+    },
+    "promesa_incondicional": {
+      "const": true,
+      "description": "Art. 170 fr. II. La plantilla no admite condiciones al pago."
+    },
+    "importe": {
+      "$ref": "#/$defs/dinero",
+      "description": "Suma determinada de dinero (art. 170 fr. II)."
+    },
+    "importe_en_letra": {
+      "type": "string",
+      "minLength": 3,
+      "description": "Importe con letra, generado por Titula a partir de 'importe'. Si el cliente lo manda, debe coincidir."
+    },
+    "beneficiario": {
+      "$ref": "#/$defs/persona",
+      "description": "Persona a quien ha de hacerse el pago (art. 170 fr. III). Primer tenedor del título."
+    },
+    "suscriptores": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 10,
+      "items": { "$ref": "#/$defs/firmante" },
+      "description": "Quien promete pagar (art. 170 fr. VI). Si son varios, se obligan solidariamente salvo pacto en contrario en la plantilla."
+    },
+    "avalistas": {
+      "type": "array",
+      "maxItems": 10,
+      "items": { "$ref": "#/$defs/aval" },
+      "description": "Avales pactados desde la emisión. También pueden agregarse después como evento 'aval.firmado' mientras el título no esté pagado."
+    },
+    "vencimiento": { "$ref": "#/$defs/vencimiento" },
+    "lugar_pago": {
+      "$ref": "#/$defs/domicilio",
+      "description": "Art. 170 fr. IV. Puede llevar domiciliatario (art. 173)."
+    },
+    "domiciliatario": {
+      "$ref": "#/$defs/persona",
+      "description": "Opcional. Persona que pagará por cuenta del suscriptor en el lugar de pago (art. 173)."
+    },
+    "fecha_suscripcion": {
+      "type": "string",
+      "format": "date",
+      "description": "Art. 170 fr. V. Fecha en que firma el suscriptor; la hora exacta queda en el evento de firma con sello de tiempo."
+    },
+    "lugar_suscripcion": {
+      "type": "string",
+      "minLength": 2,
+      "description": "Art. 170 fr. V. Ciudad y entidad declarada por el suscriptor al firmar."
+    },
+    "intereses": { "$ref": "#/$defs/intereses" },
+    "serie": { "$ref": "#/$defs/serie" },
+    "plantilla": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "version", "hash_texto"],
+      "properties": {
+        "id": { "type": "string" },
+        "version": { "type": "integer", "minimum": 1 },
+        "hash_texto": {
+          "$ref": "#/$defs/hash",
+          "description": "Huella del texto legal de la plantilla aprobada. Permite probar qué texto exacto vio y firmó el suscriptor."
+        }
+      }
+    },
+    "referencia_externa": {
+      "type": "string",
+      "maxLength": 128,
+      "description": "Identificador del crédito en el core del emisor. No aparece en el título impreso."
+    },
+    "metadatos": {
+      "type": "object",
+      "maxProperties": 20,
+      "additionalProperties": { "type": "string", "maxLength": 500 },
+      "description": "Datos libres del emisor. Nunca se imprimen ni se muestran en el verificador público."
+    }
+  },
+  "$defs": {
+    "hash": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["alg", "valor"],
+      "properties": {
+        "alg": {
+          "enum": ["sha-256", "sha-384", "sha-512", "sha3-256"],
+          "description": "Agilidad criptográfica: el algoritmo viaja con el valor para poder cambiarlo sin romper títulos viejos."
+        },
+        "valor": { "type": "string", "pattern": "^[0-9a-f]{64,128}$" }
+      }
+    },
+    "dinero": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["monto", "moneda"],
+      "properties": {
+        "monto": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]{0,14})\\.[0-9]{2}$",
+          "description": "Decimal como texto con dos decimales, sin separadores de miles. Nunca número de punto flotante."
+        },
+        "moneda": {
+          "enum": ["MXN", "USD", "UDI"],
+          "description": "ISO 4217 más UDI. En USD aplica el art. 8 de la Ley Monetaria al pago en México."
+        }
+      }
+    },
+    "referenciaEmisor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "rfc", "nombre"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^em_[0-9A-HJKMNP-TV-Z]{26}$" },
+        "rfc": { "$ref": "#/$defs/rfc" },
+        "nombre": { "type": "string" }
+      }
+    },
+    "rfc": {
+      "type": "string",
+      "pattern": "^([A-ZÑ&]{3,4})[0-9]{6}([A-Z0-9]{3})$"
+    },
+    "persona": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tipo", "nombre"],
+      "properties": {
+        "tipo": { "enum": ["fisica", "moral"] },
+        "nombre": {
+          "type": "string",
+          "minLength": 2,
+          "description": "Nombre completo o denominación social, tal como se imprimirá."
+        },
+        "rfc": { "$ref": "#/$defs/rfc" },
+        "curp": {
+          "type": "string",
+          "pattern": "^[A-Z][AEIOUX][A-Z]{2}[0-9]{6}[HMX][A-Z]{5}[A-Z0-9][0-9]$",
+          "description": "Sólo personas físicas mexicanas."
+        },
+        "extranjero": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["pais", "identificador"],
+          "properties": {
+            "pais": { "type": "string", "pattern": "^[A-Z]{2}$" },
+            "identificador": { "type": "string" }
+          }
+        },
+        "domicilio": { "$ref": "#/$defs/domicilio" }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "tipo": { "const": "moral" } } },
+          "then": { "anyOf": [{ "required": ["rfc"] }, { "required": ["extranjero"] }] }
+        },
+        {
+          "if": { "properties": { "tipo": { "const": "fisica" } } },
+          "then": { "anyOf": [{ "required": ["curp"] }, { "required": ["rfc"] }, { "required": ["extranjero"] }] }
+        }
+      ]
+    },
+    "firmante": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["persona", "nivel_firma"],
+      "properties": {
+        "persona": { "$ref": "#/$defs/persona" },
+        "representante": {
+          "$ref": "#/$defs/representante",
+          "description": "Obligatorio si la persona es moral: quien firma en su nombre (art. 9 LGTOC)."
+        },
+        "nivel_firma": {
+          "enum": ["A1", "A2", "B"],
+          "description": "A1: certificado del PSC emitido al momento; A2: e.firma del SAT; B: reforzada. Lo fija la plantilla del emisor; el firmante no lo elige."
+        },
+        "contacto": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "correo": { "type": "string", "format": "email" },
+            "telefono": { "type": "string", "pattern": "^\\+[1-9][0-9]{7,14}$" }
+          },
+          "description": "Para enviar la liga de firma. No se imprime en el título."
+        }
+      },
+      "if": { "properties": { "persona": { "properties": { "tipo": { "const": "moral" } } } } },
+      "then": { "required": ["representante"] }
+    },
+    "representante": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["persona", "poder"],
+      "properties": {
+        "persona": { "$ref": "#/$defs/persona" },
+        "poder": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["tipo"],
+          "properties": {
+            "tipo": {
+              "enum": ["escritura_publica", "acta_asamblea", "otro"],
+              "description": "Documento que acredita facultades para suscribir títulos de crédito."
+            },
+            "numero": { "type": "string" },
+            "fecha": { "type": "string", "format": "date" },
+            "fedatario": { "type": "string" },
+            "hash_documento": { "$ref": "#/$defs/hash" }
+          }
+        }
+      }
+    },
+    "aval": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["firmante", "avalado"],
+      "properties": {
+        "firmante": { "$ref": "#/$defs/firmante" },
+        "avalado": {
+          "type": "string",
+          "description": "RFC, CURP o identificador del suscriptor por quien se presta el aval. Sin indicación, la ley lo entiende por el suscriptor."
+        },
+        "importe": {
+          "$ref": "#/$defs/dinero",
+          "description": "Opcional. Sin importe, el aval garantiza el total."
+        }
+      }
+    },
+    "domicilio": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["municipio", "entidad", "pais"],
+      "properties": {
+        "calle": { "type": "string" },
+        "numero_exterior": { "type": "string" },
+        "numero_interior": { "type": "string" },
+        "colonia": { "type": "string" },
+        "codigo_postal": { "type": "string", "pattern": "^[0-9]{5}$" },
+        "municipio": { "type": "string" },
+        "entidad": { "type": "string" },
+        "pais": { "type": "string", "pattern": "^[A-Z]{2}$" }
+      }
+    },
+    "vencimiento": {
+      "description": "Sólo las cuatro clases del art. 79 LGTOC. Un pagaré con vencimientos sucesivos se entiende pagadero a la vista por el total, así que los créditos con amortizaciones se documentan como una serie de pagarés (ver 'serie').",
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["clase", "fecha"],
+          "properties": {
+            "clase": { "const": "dia_fijo" },
+            "fecha": { "type": "string", "format": "date" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["clase"],
+          "properties": { "clase": { "const": "a_la_vista" } }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["clase", "plazo"],
+          "properties": {
+            "clase": { "enum": ["cierto_tiempo_vista", "cierto_tiempo_fecha"] },
+            "plazo": {
+              "type": "string",
+              "pattern": "^P(?:[0-9]+Y)?(?:[0-9]+M)?(?:[0-9]+D)?$",
+              "description": "Duración ISO 8601 (por ejemplo P90D o P6M)."
+            }
+          }
+        }
+      ]
+    },
+    "intereses": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ordinario": { "$ref": "#/$defs/tasa" },
+        "moratorio": { "$ref": "#/$defs/tasa" }
+      }
+    },
+    "tasa": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tipo", "valor", "periodo"],
+      "properties": {
+        "tipo": { "enum": ["fija", "variable"] },
+        "valor": {
+          "type": "string",
+          "pattern": "^[0-9]{1,3}\\.[0-9]{2,6}$",
+          "description": "Porcentaje como texto. En tasa variable es la sobretasa en puntos."
+        },
+        "periodo": { "enum": ["anual", "mensual", "diaria"] },
+        "referencia": {
+          "enum": ["TIIE_28", "TIIE_91", "TIIE_FONDEO", "SOFR"],
+          "description": "Obligatoria si la tasa es variable."
+        },
+        "base_dias": { "enum": [360, 365] }
+      },
+      "if": { "properties": { "tipo": { "const": "variable" } } },
+      "then": { "required": ["referencia"] }
+    },
+    "serie": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "numero", "total", "vencimiento_anticipado"],
+      "description": "Pagarés expedidos en serie para un mismo crédito con amortizaciones. Cada pagaré tiene un solo vencimiento.",
+      "properties": {
+        "id": { "type": "string", "pattern": "^se_[0-9A-HJKMNP-TV-Z]{26}$" },
+        "numero": { "type": "integer", "minimum": 1 },
+        "total": { "type": "integer", "minimum": 1 },
+        "vencimiento_anticipado": {
+          "type": "boolean",
+          "description": "Si el texto incluye la cláusula de vencimiento anticipado de los restantes por falta de pago de uno o más. Sin cláusula expresa no opera (jurisprudencia 1a./J. 64/2001)."
+        }
+      }
+    }
+  }
+}
