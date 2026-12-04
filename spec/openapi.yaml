@@ -89,14 +89,22 @@ paths:
     get:
       tags: [Títulos]
       operationId: listarTitulos
-      summary: Listar títulos del emisor
+      summary: Listar títulos del emisor o recibidos por endoso
       description: |
-        Títulos que creó el emisor del token, del más antiguo al más reciente. No incluye los que recibió por
-        endoso (ADR-023). Con `estado`, una página puede traer menos de `limite` títulos aunque haya más:
-        sigue pidiendo mientras `siguiente_cursor` no sea nulo.
+        Con `relacion=emitidos` (por omisión), los títulos que creó el emisor del token, en orden de creación
+        (ADR-023). Con `relacion=recibidos`, los títulos que el cliente del token recibió por un endoso en
+        propiedad, en procuración o en garantía, en el orden en que los recibió por primera vez, y sólo
+        mientras todavía los pueda consultar: si ya los endosó a otro, dejan de aparecer (ADR-035).
+        Con `estado`, o con `relacion=recibidos`, una página puede traer menos de `limite` títulos aunque haya
+        más: sigue pidiendo mientras `siguiente_cursor` no sea nulo. Un cursor sólo vale con la misma
+        `relacion` con la que se obtuvo.
       security:
         - oauth2: [titulos:leer]
       parameters:
+        - name: relacion
+          in: query
+          description: Qué títulos listar. `emitidos` son los que creó el emisor; `recibidos`, los que recibió por endoso.
+          schema: { type: string, enum: [emitidos, recibidos], default: emitidos }
         - name: estado
           in: query
           schema: { $ref: '#/components/schemas/EstadoTitulo' }

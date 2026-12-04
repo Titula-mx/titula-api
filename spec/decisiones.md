@@ -66,3 +66,6 @@ Las rutas de verificación pública responden a sitios autorizados desde el nave
 
 ## ADR-034 · Este repositorio
 Este repositorio se genera desde el repositorio interno de Titula y no se edita a mano. `MANIFIESTO.json` trae el commit de origen y la huella SHA-256 de cada archivo, y una comprobación automática falla si algo no coincide. Mientras la API sea 0.x puede cambiar sin aviso. El código se publica con licencia Apache 2.0 y la especificación y la documentación con CC BY 4.0.
+
+## ADR-035 · Listar títulos recibidos
+`GET /v1/titulos?relacion=recibidos` lista los títulos que el cliente del token recibió por endoso (en propiedad, procuración o garantía) y que todavía puede consultar, en el orden en que los recibió por primera vez. Sin `relacion`, la lista es la de los títulos emitidos.
