@@ -1,6 +1,6 @@
 {
   "formato": "titula.paquete-publico/1",
-  "commit_titula_core": "25cc83147cbf2be4c6e50a437944fcd3fc34b0b5",
+  "commit_titula_core": "b8696570bf32421589a288ac802de0918983d4fc",
   "version_api": "0.1.0",
   "archivos": {
     ".github/workflows/comprobar.yml": {
@@ -12,16 +12,16 @@
       "bytes": 11357
     },
     "LICENSE-especificacion": {
-      "sha256": "61cbaeb6bd61d7f5c3b2fed7d036f231155ace0982e1b0a8557bfa0003089a7f",
-      "bytes": 17616
+      "sha256": "44f39bb70195c827d82ad5180d5b2002754d103a0a10e5446270b8639482062f",
+      "bytes": 17652
     },
     "NOTICE": {
       "sha256": "60cd08221088aa1ca2f4c14207d92f7657d14f50b96e417688c9cef8952eb468",
       "bytes": 308
     },
     "README.md": {
-      "sha256": "9832e90de049b0e1cf2bf93fe6303f4f600572bb6b4fd8750de618fcd1a2fa3b",
-      "bytes": 2918
+      "sha256": "c5025405ff16c094092e4b9e402a853f5c4793ab89c3097093c1e95801a11f96",
+      "bytes": 3136
     },
     "clientes/GUIA.md": {
       "sha256": "81bef56404865256fd3ddfa05706ebdaabb851592482d43e1330b4ccfcc1073b",
@@ -60,16 +60,16 @@
       "bytes": 981
     },
     "spec/eventos.md": {
-      "sha256": "8a4747e60162aeb404b9ac9b23ef307d589d8ea0a3febc3a2df3703d8eab86b6",
-      "bytes": 12193
+      "sha256": "0982a3d954fb328870071fac9018c1dcf088f741d79c2532c0705768ac17585d",
+      "bytes": 12367
     },
     "spec/firma.md": {
       "sha256": "7a9a3778db55901d403f3b43a33e90181e855df300e480162471fb2463e83b5d",
       "bytes": 2156
     },
     "spec/openapi.yaml": {
-      "sha256": "68ee206bec95b075a6f80c689d98eb8ec88cb631917e9165c3b0c79eacd01619",
-      "bytes": 52358
+      "sha256": "56d5da41a7dff13c3dcd5e3ead7932d182eb9c4f46caaadff808a2c820dbfe77",
+      "bytes": 52362
     },
     "spec/schemas/evento.schema.json": {
       "sha256": "15e800c9c80172da9deba14d869fae94cb162d3ce760adacbd29a8a5716f97dc",
@@ -82,6 +82,38 @@
     "spec/schemas/titulo-pagare.schema.json": {
       "sha256": "7e35c88c90242fdc02b73e862adafae85bb915be4ddf9fd44cd278e7cb8487a9",
       "bytes": 13643
+    },
+    "verificador/LEEME.md": {
+      "sha256": "b63b7e0e3d87680d880ca39da7b9cda00ad2ab5bed0f21be626c4d393df2f35f",
+      "bytes": 1470
+    },
+    "verificador/pyproject.toml": {
+      "sha256": "7d7c1dee64cad98bde65a67c4514da0a073e613a5c3a9d57a0bcb26960244641",
+      "bytes": 494
+    },
+    "verificador/titula_verificar/__init__.py": {
+      "sha256": "8fdf5a679337ddbced9b7e7667644c48901f1b5a2072fb65edbd533f404a112b",
+      "bytes": 294
+    },
+    "verificador/titula_verificar/__main__.py": {
+      "sha256": "3fc7cc8e65cf2fcb479913106fc373cb243725f42bc5dd9cf1bf1cab9e51987c",
+      "bytes": 4332
+    },
+    "verificador/titula_verificar/anclaje.py": {
+      "sha256": "a42d716d29c4887025dd739531d70302856ea3d4a5dbc17b123047034197ffa1",
+      "bytes": 7133
+    },
+    "verificador/titula_verificar/cadena.py": {
+      "sha256": "c71bd3ad75faa2650c8c000b3d4853fd2dd6bd46d349d76e48be2ef935855fbf",
+      "bytes": 1389
+    },
+    "verificador/titula_verificar/canon.py": {
+      "sha256": "4be970531401f1fe1bf9fdaed4cba16c5f7f5ec1f6aada2027216b590482efa1",
+      "bytes": 1324
+    },
+    "verificador/titula_verificar/estado.py": {
+      "sha256": "fd8ebc7c29f1fa0881a81dd16676b4f567d43b76fc42606ea99d29ba2bd4aab7",
+      "bytes": 6410
     }
   }
 }

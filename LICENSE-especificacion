@@ -1,8 +1,8 @@
 La especificación y la documentación de este repositorio (todo lo que está en spec/,
-clientes/GUIA.md, clientes/js/LEEME.md y README.md) se publican bajo la licencia
+clientes/GUIA.md, clientes/js/LEEME.md, verificador/LEEME.md y README.md) se publican bajo la licencia
 Creative Commons Atribución 4.0 Internacional (CC BY 4.0), cuyo texto oficial sigue.
-El código (clientes/js/titula.mjs, herramientas/ y .github/) se publica bajo la
-licencia Apache 2.0 (archivo LICENSE).
+El código (clientes/js/titula.mjs, herramientas/, verificador/ y .github/) se publica
+bajo la licencia Apache 2.0 (archivo LICENSE).
 
 Ninguna de las dos licencias otorga derechos sobre la marca «Titula».
 
