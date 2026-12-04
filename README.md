@@ -32,3 +32,9 @@ Este repositorio es el contrato público de la API: la especificación, la guía
 - **Toda operación que crea o mueve un título exige `Idempotency-Key`.**
 - **Montos como texto decimal**, fechas ISO 8601 y nombres de campos en español.
 - **Verificable sin Titula.** El expediente de cada título trae lo necesario para comprobarlo de forma independiente.
+
+## Licencias
+
+- **Código** (`clientes/js/titula.mjs`, `herramientas/`, `.github/`): Apache 2.0, archivo `LICENSE`.
+- **Especificación y documentación** (`spec/`, la guía, los `LEEME` y este README): CC BY 4.0, archivo `LICENSE-especificacion`. Puedes usarlas, copiarlas y construir sobre ellas citando a Titula.
+- Ninguna licencia otorga derechos sobre la marca «Titula».
