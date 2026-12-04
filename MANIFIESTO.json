@@ -1,0 +1,75 @@
+{
+  "formato": "titula.paquete-publico/1",
+  "commit_titula_core": "871204a48a346a510c468fdde626a27a34f97df1",
+  "version_api": "0.1.0",
+  "archivos": {
+    ".github/workflows/comprobar.yml": {
+      "sha256": "fb61ad127c3605be2925f040be476aef1f12ab2410ec213a9e5a299fb59b8f03",
+      "bytes": 1384
+    },
+    "README.md": {
+      "sha256": "985dba0a9b4ae01f2c51f1444f242db858868255a37c041b1fac836d1bdbf746",
+      "bytes": 2539
+    },
+    "clientes/GUIA.md": {
+      "sha256": "81bef56404865256fd3ddfa05706ebdaabb851592482d43e1330b4ccfcc1073b",
+      "bytes": 12021
+    },
+    "clientes/js/LEEME.md": {
+      "sha256": "88cd4f7a08cc8c0778c50e112a4cbedd9cac140af0da82d1eefebbdfaa54589c",
+      "bytes": 4813
+    },
+    "clientes/js/titula.mjs": {
+      "sha256": "d03ff10bfb03918262943c74c80ecc78c48dd251fccc091b9832b03384076392",
+      "bytes": 28175
+    },
+    "herramientas/token_zitadel.py": {
+      "sha256": "a6f411b9da28543a8a32475c5f052347ef735f6a16bfa8cad258418e48827cbf",
+      "bytes": 3692
+    },
+    "herramientas/zitadel-sandbox.json": {
+      "sha256": "e5c97b9ceefb98252a02a18dc638e4874fe09e0a7f0abcc60cfe7a74a5225dc7",
+      "bytes": 1231
+    },
+    "spec/decisiones.md": {
+      "sha256": "6ba8cf182174d30a917614a8b17d72c11ad5f8e669b17d98d5802800a7e71ddc",
+      "bytes": 5628
+    },
+    "spec/ejemplos/eventos-ejemplo.json": {
+      "sha256": "fd429180f69a1e438b288f8782102cf7e42c5da21295103057ece471407229d1",
+      "bytes": 4584
+    },
+    "spec/ejemplos/pagare-ejemplo.json": {
+      "sha256": "5bfdf13c83ae6d8fb47ed8de399679cfc869c52176a8995d1d487e209771c31d",
+      "bytes": 2160
+    },
+    "spec/ejemplos/prueba-inclusion-ejemplo.json": {
+      "sha256": "195de63e6647b324b646bf1da7e2948abfb4add698f82fb07d3d588e6cc495a7",
+      "bytes": 981
+    },
+    "spec/eventos.md": {
+      "sha256": "8a4747e60162aeb404b9ac9b23ef307d589d8ea0a3febc3a2df3703d8eab86b6",
+      "bytes": 12193
+    },
+    "spec/firma.md": {
+      "sha256": "7a9a3778db55901d403f3b43a33e90181e855df300e480162471fb2463e83b5d",
+      "bytes": 2156
+    },
+    "spec/openapi.yaml": {
+      "sha256": "68ee206bec95b075a6f80c689d98eb8ec88cb631917e9165c3b0c79eacd01619",
+      "bytes": 52358
+    },
+    "spec/schemas/evento.schema.json": {
+      "sha256": "15e800c9c80172da9deba14d869fae94cb162d3ce760adacbd29a8a5716f97dc",
+      "bytes": 5046
+    },
+    "spec/schemas/lote.schema.json": {
+      "sha256": "26e81754d9ff7a232d64af8ebdf2c5efe6b82cee425d52cb594dda6aa15170c2",
+      "bytes": 1907
+    },
+    "spec/schemas/titulo-pagare.schema.json": {
+      "sha256": "7e35c88c90242fdc02b73e862adafae85bb915be4ddf9fd44cd278e7cb8487a9",
+      "bytes": 13643
+    }
+  }
+}

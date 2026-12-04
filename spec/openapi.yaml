@@ -1,0 +1,1300 @@
+openapi: 3.1.0
+info:
+  title: API de Titula
+  version: 0.1.0
+  summary: Emisión, firma, circulación y verificación de títulos de crédito electrónicos.
+  description: |
+    Borrador 0.1 para revisión. Principios:
+
+    - Las pantallas de Titula usan esta misma API. Lo que no está aquí no existe.
+    - La API nunca firma por nadie: crea el título y devuelve una liga de firma; el firmante firma dentro del flujo de Titula.
+    - Toda operación que crea o mueve un título exige `Idempotency-Key`. Repetir la llamada con la misma llave devuelve el mismo resultado y no duplica nada.
+    - Montos como texto decimal (`"150000.00"`), fechas ISO 8601, errores en formato RFC 9457.
+    - Los dominios `titula.mx` de este documento son provisionales.
+  contact:
+    name: Titula
+servers:
+  - url: https://sandbox.api.titula.mx
+    description: Pruebas. Los títulos no tienen efecto legal y así lo dicen en el PDF y en el verificador.
+  - url: https://api.titula.mx
+    description: Producción.
+security:
+  - oauth2: []
+tags:
+  - name: Plantillas
+  - name: Títulos
+  - name: Firma
+  - name: Circulación
+  - name: Pagos y cancelación
+  - name: Evidencia
+  - name: Consulta judicial
+    description: Arts. 47 y 54 LGTOC. El juzgado consulta el título con un código que le entrega una de las partes (ADR-027).
+  - name: Verificación pública
+  - name: Webhooks
+  - name: Sandbox
+    description: Rutas que sólo existen en el sandbox para probar integraciones. En producción responden 404.
+
+paths:
+  /v1/plantillas:
+    get:
+      tags: [Plantillas]
+      operationId: listarPlantillas
+      summary: Plantillas aprobadas para el emisor
+      description: Cada emisor usa sólo plantillas aprobadas por su área legal y por Titula. El texto legal no se manda por API.
+      security:
+        - oauth2: [titulos:leer]
+      responses:
+        '200':
+          description: Plantillas disponibles.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [datos]
+                properties:
+                  datos:
+                    type: array
+                    items: { $ref: '#/components/schemas/Plantilla' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/titulos:
+    post:
+      tags: [Títulos]
+      operationId: crearTitulo
+      summary: Crear un pagaré en borrador
+      description: |
+        Crea el título y deja pendientes las firmas pactadas. No tiene efecto cambiario hasta que todas las firmas se registran (evento `titulo.emitido`).
+        Titula asigna el folio, arma el texto con la plantilla y calcula el importe en letra.
+      security:
+        - oauth2: [titulos:emitir]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CrearTitulo' }
+      responses:
+        '201':
+          description: Título creado en borrador.
+          headers:
+            Location:
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Titulo' }
+        '409': { $ref: '#/components/responses/Conflicto' }
+        '422': { $ref: '#/components/responses/NoProcesable' }
+        default: { $ref: '#/components/responses/Error' }
+    get:
+      tags: [Títulos]
+      operationId: listarTitulos
+      summary: Listar títulos del emisor
+      description: |
+        Títulos que creó el emisor del token, del más antiguo al más reciente. No incluye los que recibió por
+        endoso (ADR-023). Con `estado`, una página puede traer menos de `limite` títulos aunque haya más:
+        sigue pidiendo mientras `siguiente_cursor` no sea nulo.
+      security:
+        - oauth2: [titulos:leer]
+      parameters:
+        - name: estado
+          in: query
+          schema: { $ref: '#/components/schemas/EstadoTitulo' }
+        - name: referencia_externa
+          in: query
+          schema: { type: string }
+        - name: serie
+          in: query
+          schema: { type: string }
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limite'
+      responses:
+        '200':
+          description: Página de títulos.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [datos]
+                properties:
+                  datos:
+                    type: array
+                    items: { $ref: '#/components/schemas/Titulo' }
+                  siguiente_cursor:
+                    type: [string, 'null']
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/titulos/{folio}:
+    parameters:
+      - $ref: '#/components/parameters/Folio'
+    get:
+      tags: [Títulos]
+      operationId: obtenerTitulo
+      summary: Consultar un título y su estado calculado
+      security:
+        - oauth2: [titulos:leer]
+      responses:
+        '200':
+          description: Título.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Titulo' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/titulos/{folio}/sesiones-firma:
+    parameters:
+      - $ref: '#/components/parameters/Folio'
+    post:
+      tags: [Firma]
+      operationId: crearSesionFirma
+      summary: Obtener la liga de firma para un firmante
+      description: |
+        Devuelve una liga de un solo uso para que el firmante verifique su identidad y firme dentro del flujo de Titula, en página propia o insertada en la app del emisor.
+        Sirve para las firmas de emisión (`firmante_id` de `firmas` en Titulo) y para las de operaciones posteriores, como avales y endosos (`firmas_pendientes` de OperacionPendiente).
+        La API no recibe la firma: el resultado llega por webhook (`firma.registrada`).
+        Alcance: la firma de un endoso la pide quien endosa (`titulos:endosar`); las de emisión y de avales,
+        `titulos:emitir`. La ruta acepta cualquiera de los dos; con el que no corresponde responde 403.
+      security:
+        - oauth2: [titulos:emitir]
+        - oauth2: [titulos:endosar]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [firmante_id]
+              properties:
+                firmante_id:
+                  type: string
+                  description: Identificador del firmante dentro del título (ver `firmas` en Titulo).
+                modo:
+                  type: string
+                  enum: [redireccion, insertado]
+                  default: redireccion
+                  description: |
+                    `insertado` (la firma dentro de un iframe del sistema del emisor) aún no está disponible: responde
+                    422. Hace falta registrar los orígenes que pueden insertar la página (ADR-021).
+                url_retorno:
+                  type: string
+                  format: uri
+                  maxLength: 2048
+                  description: |
+                    A dónde regresa el firmante al terminar (modo redirección). Sólo `https`, sin usuario ni contraseña,
+                    y su origen (esquema, nombre y puerto) debe estar entre los orígenes de retorno registrados para el
+                    cliente de API; si no, 422. Titula no le agrega parámetros: el sistema del emisor conoce el folio
+                    y consulta el estado por la API o por avisos (ADR-021).
+                enviar_por:
+                  type: string
+                  enum: [ninguno, correo, sms]
+                  default: ninguno
+                  description: |
+                    Si Titula envía la liga directamente al firmante. `correo` y `sms` aún no están disponibles:
+                    responden 422, y el emisor entrega la liga (ADR-021).
+                verificar_identidad:
+                  type: boolean
+                  default: false
+                  description: |
+                    Si el firmante debe verificar su identidad antes de firmar (INE ante Lista Nominal, CURP ante RENAPO,
+                    prueba de vida y comparación facial; ADR-019). La persona física que firma (el firmante o el
+                    representante de la persona moral) debe tener CURP en el título: la CURP que confirme RENAPO tiene
+                    que ser esa. Sin CURP responde 422. Sin verificación aprobada, la firma se rechaza.
+      responses:
+        '201':
+          description: Sesión creada.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SesionFirma' }
+        '409': { $ref: '#/components/responses/Conflicto' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/titulos/{folio}/anulacion:
+    parameters:
+      - $ref: '#/components/parameters/Folio'
+    post:
+      tags: [Títulos]
+      operationId: anularTitulo
+      x-autenticacion-reciente: true
+      summary: Anular un borrador
+      description: Sólo en estado `borrador`. Un título emitido no se anula; se cancela.
+      security:
+        - oauth2: [titulos:emitir]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [motivo]
+              properties:
+                motivo:
+                  type: string
+                  enum: [retirado_por_emisor, error_de_captura]
+      responses:
+        '200':
+          description: Título anulado.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Titulo' }
+        '409': { $ref: '#/components/responses/Conflicto' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/titulos/{folio}/avales:
+    parameters:
+      - $ref: '#/components/parameters/Folio'
+    post:
+      tags: [Circulación]
+      operationId: agregarAval
+      summary: Agregar un aval a un título vigente
+      description: |
+        Lo puede pedir el tenedor o el emisor original mientras el título esté vigente o vencido.
+        Queda pendiente hasta que el avalista firma, por su sesión de firma, una constancia de aval que identifica el título y la huella de su PDF vigente.
+      security:
+        - oauth2: [titulos:emitir]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: './schemas/titulo-pagare.schema.json#/$defs/aval' }
+      responses:
+        '202':
+          description: Aval pendiente de firma.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OperacionPendiente' }
+        '409': { $ref: '#/components/responses/Conflicto' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/titulos/{folio}/endosos:
+    parameters:
+      - $ref: '#/components/parameters/Folio'
+    post:
+      tags: [Circulación]
+      operationId: endosarTitulo
+      summary: Endosar un título
+      description: |
+        Sólo el cliente de Titula que controla al tenedor actual puede iniciar el endoso. Queda pendiente hasta que el endosante (el tenedor) firma una constancia de endoso con los requisitos del art. 29 LGTOC: endosatario, clase, lugar y fecha.
+        - En propiedad: cambia el tenedor. Si `endosatario_cliente_id` es un cliente de Titula, el control del título por API pasa a ese cliente; si no, el título queda sin cliente que lo opere por API hasta que el endosatario se dé de alta.
+        - En procuración: el tenedor no cambia; el procurador puede registrar pagos.
+        - En garantía: el tenedor no cambia; mientras la garantía esté vigente no se admiten más endosos.
+        No se admiten endosos de títulos pagados, cancelados o anulados. El endoso por lote llega en la versión 0.2.
+      security:
+        - oauth2: [titulos:endosar]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [clase, endosatario]
+              properties:
+                clase:
+                  type: string
+                  enum: [propiedad, procuracion, garantia]
+                endosatario:
+                  $ref: './schemas/titulo-pagare.schema.json#/$defs/persona'
+                sin_responsabilidad:
+                  type: boolean
+                  default: false
+                endosatario_cliente_id:
+                  type: string
+                  pattern: '^em_[0-9A-HJKMNP-TV-Z]{26}$'
+                  description: Cliente de Titula que representa al endosatario, si lo es.
+                lugar:
+                  type: string
+                  description: Lugar del endoso. Si falta, la ley presume el domicilio del endosante.
+      responses:
+        '202':
+          description: Endoso pendiente de firma del endosante.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OperacionPendiente' }
+        '403': { $ref: '#/components/responses/Prohibido' }
+        '409': { $ref: '#/components/responses/Conflicto' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/titulos/{folio}/pagos:
+    parameters:
+      - $ref: '#/components/parameters/Folio'
+    post:
+      tags: [Pagos y cancelación]
+      operationId: registrarPago
+      summary: Registrar un pago total o parcial
+      description: |
+        Con SPEI, Titula valida el pago contra el CEP de Banxico usando la clave de rastreo antes de registrarlo.
+        Cuando el saldo llega a cero se genera `titulo.pagado`.
+      security:
+        - oauth2: [titulos:pagos]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [importe, fecha_valor, medio]
+              properties:
+                importe: { $ref: './schemas/titulo-pagare.schema.json#/$defs/dinero' }
+                fecha_valor: { type: string, format: date }
+                medio:
+                  type: string
+                  enum: [spei, otro]
+                spei:
+                  type: object
+                  additionalProperties: false
+                  required: [clave_rastreo, banco_emisor, banco_receptor, cuenta_beneficiaria]
+                  properties:
+                    clave_rastreo: { type: string, maxLength: 30 }
+                    banco_emisor: { type: string, pattern: '^[0-9]{5}$' }
+                    banco_receptor: { type: string, pattern: '^[0-9]{5}$' }
+                    cuenta_beneficiaria: { type: string, pattern: '^[0-9]{10,18}$' }
+      responses:
+        '201':
+          description: Pago registrado.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Titulo' }
+        '409': { $ref: '#/components/responses/Conflicto' }
+        '422': { $ref: '#/components/responses/NoProcesable' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/titulos/{folio}/cancelacion:
+    parameters:
+      - $ref: '#/components/parameters/Folio'
+    post:
+      tags: [Pagos y cancelación]
+      operationId: cancelarTitulo
+      x-autenticacion-reciente: true
+      summary: Cancelar un título
+      description: Normalmente después de `titulo.pagado`. La cancelación por resolución judicial exige adjuntar el documento.
+      security:
+        - oauth2: [titulos:cancelar]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [motivo]
+              properties:
+                motivo:
+                  type: string
+                  enum: [pago_total, resolucion_judicial, acuerdo_partes]
+                referencia:
+                  type: string
+                  description: Número de expediente o de convenio.
+      responses:
+        '200':
+          description: Título cancelado.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Titulo' }
+        '403': { $ref: '#/components/responses/Prohibido' }
+        '409': { $ref: '#/components/responses/Conflicto' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/titulos/{folio}/eventos:
+    parameters:
+      - $ref: '#/components/parameters/Folio'
+    get:
+      tags: [Evidencia]
+      operationId: listarEventos
+      summary: Cadena completa de eventos del título
+      security:
+        - oauth2: [titulos:leer]
+      responses:
+        '200':
+          description: Eventos en orden de secuencia.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [datos, integra]
+                properties:
+                  integra:
+                    type: boolean
+                    description: Resultado de recalcular la cadena de hashes en el servidor. El cliente puede y debe recalcularla también.
+                  datos:
+                    type: array
+                    items: { $ref: './schemas/evento.schema.json' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/titulos/{folio}/eventos/{evento_id}/prueba-inclusion:
+    parameters:
+      - $ref: '#/components/parameters/Folio'
+      - name: evento_id
+        in: path
+        required: true
+        schema: { type: string, pattern: '^ev_[0-9A-HJKMNP-TV-Z]{26}$' }
+    get:
+      tags: [Evidencia]
+      operationId: obtenerPruebaInclusion
+      summary: Prueba de que el evento está en un lote anclado
+      description: |
+        Con esta respuesta un tercero comprueba, sin consultar a Titula, que el evento existía a más tardar en la
+        fecha del anclaje (eventos.md §4.6; `herramientas/verificar_prueba.py`).
+      security:
+        - oauth2: [titulos:leer]
+      responses:
+        '200':
+          description: Camino de Merkle hasta la raíz anclada.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PruebaInclusion' }
+        '409':
+          description: El evento aún no entra a un lote anclado. Reintentar más tarde.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problema' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/titulos/{folio}/expediente:
+    parameters:
+      - $ref: '#/components/parameters/Folio'
+    get:
+      tags: [Evidencia]
+      operationId: descargarExpediente
+      summary: Expediente del título para juicio o auditoría
+      description: |
+        ZIP con el PDF vigente del título (que ya contiene los avales y endosos firmados en su hoja de endosos, ADR-026), las constancias firmadas de avales y endosos que no cupieron en el título, las constancias de verificación de identidad de cada firma que la pidió (ADR-025), las constancias NOM-151, la cadena completa de eventos, el resultado de validar firmas, constancias y cadena, la raíz de confianza usada y un instructivo para verificar todo sin depender de Titula. No trae el reporte del proveedor de identidad, que puede contener datos biométricos.
+      security:
+        - oauth2: [titulos:leer]
+      responses:
+        '200':
+          description: Expediente.
+          content:
+            application/zip:
+              schema: { type: string, contentMediaType: application/zip }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/titulos/{folio}/documento:
+    parameters:
+      - $ref: '#/components/parameters/Folio'
+    get:
+      tags: [Evidencia]
+      operationId: descargarDocumento
+      summary: PDF/A-3 del título con todas sus firmas
+      security:
+        - oauth2: [titulos:leer]
+      responses:
+        '200':
+          description: Documento firmado. Incluye los datos del título y los eventos como archivos adjuntos dentro del PDF.
+          content:
+            application/pdf:
+              schema: { type: string, contentMediaType: application/pdf }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/titulos/{folio}/consultas-judiciales:
+    parameters:
+      - $ref: '#/components/parameters/Folio'
+    post:
+      tags: [Consulta judicial]
+      operationId: crearConsultaJudicial
+      summary: Código para que un juzgado consulte el título
+      description: |
+        Arts. 47 y 54 LGTOC: el juez consulta la existencia y circulación del título en el sistema en que se emitió
+        (ADR-027). El código abre, sin cuenta, los datos del título, su circulación, su integridad, el PDF vigente y el
+        expediente. Lo pide quien ve el título por API, sólo para títulos emitidos. Titula guarda sólo la huella del
+        código; se muestra en esta respuesta.
+      security:
+        - oauth2: [titulos:consulta-judicial]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                juzgado: { type: string, maxLength: 200 }
+                expediente_judicial: { type: string, maxLength: 100 }
+                vigencia_dias: { type: integer, minimum: 1, maximum: 730, default: 365 }
+      responses:
+        '201':
+          description: Código creado.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ConsultaJudicialCreada' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        '409': { $ref: '#/components/responses/Conflicto' }
+        '422': { $ref: '#/components/responses/NoProcesable' }
+        default: { $ref: '#/components/responses/Error' }
+    get:
+      tags: [Consulta judicial]
+      operationId: listarConsultasJudiciales
+      summary: Códigos de consulta judicial del título y sus accesos
+      security:
+        - oauth2: [titulos:leer]
+      responses:
+        '200':
+          description: Códigos, del más reciente al más antiguo. Nunca incluye el código.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [datos]
+                properties:
+                  datos:
+                    type: array
+                    items: { $ref: '#/components/schemas/ConsultaJudicial' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/titulos/{folio}/consultas-judiciales/{consulta_id}/revocacion:
+    parameters:
+      - $ref: '#/components/parameters/Folio'
+      - name: consulta_id
+        in: path
+        required: true
+        schema: { type: string, pattern: '^cj_[0-9A-HJKMNP-TV-Z]{26}$' }
+    post:
+      tags: [Consulta judicial]
+      operationId: revocarConsultaJudicial
+      summary: Revocar un código de consulta judicial
+      description: Sólo quien lo habilitó. Queda registrado; desde ese momento el código responde 410.
+      security:
+        - oauth2: [titulos:consulta-judicial]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                motivo: { type: string, maxLength: 200 }
+      responses:
+        '200':
+          description: Código revocado.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ConsultaJudicial' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        '409': { $ref: '#/components/responses/Conflicto' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/consultas-judiciales/{codigo}:
+    parameters:
+      - name: codigo
+        in: path
+        required: true
+        description: Código de consulta judicial. Se acepta en minúsculas, sin guiones y con O, I o L en lugar de 0 y 1.
+        schema: { type: string, minLength: 20, maxLength: 40 }
+    get:
+      tags: [Consulta judicial]
+      operationId: consultarTituloJudicial
+      summary: Consulta judicial del título (sin autenticación)
+      description: |
+        Con un código vigente: existencia, circulación e integridad del título. La página para personas está en
+        `/consulta-judicial/{codigo}` y las descargas en `/consulta-judicial/{codigo}/documento` y `/expediente`.
+        Cada consulta queda registrada.
+      security: []
+      responses:
+        '200':
+          description: Resultado de la consulta.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ConsultaJudicialPublica' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        '410':
+          description: El código venció o fue revocado.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problema' }
+
+  /v1/sandbox/lotes:
+    post:
+      tags: [Sandbox]
+      operationId: cerrarLoteSandbox
+      summary: Cerrar y anclar un lote ahora
+      description: |
+        En producción los lotes se cierran solos cada pocos minutos. En el sandbox esta ruta cierra uno al momento
+        para poder pedir pruebas de inclusión sin esperar. El anclaje es de prueba y no prueba nada frente a terceros.
+      security:
+        - oauth2: [titulos:leer]
+      responses:
+        '201':
+          description: Lote cerrado y anclado.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Lote' }
+        '204':
+          description: No había eventos nuevos; no se cerró lote.
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/verificacion/{folio}:
+    parameters:
+      - $ref: '#/components/parameters/Folio'
+    get:
+      tags: [Verificación pública]
+      operationId: verificarFolio
+      summary: Verificación pública por folio
+      description: Sin autenticación. Sólo estado e integridad; nunca importes, nombres ni tenedor. Responde con CORS sólo a los orígenes configurados (sitio público, ADR-033), sin credenciales.
+      security: []
+      responses:
+        '200':
+          description: Resultado de la verificación.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VerificacionPublica' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+
+  /v1/verificacion/archivo:
+    post:
+      tags: [Verificación pública]
+      operationId: verificarArchivo
+      summary: Verificar un PDF que se tiene en mano
+      description: Sin autenticación. Quien sube el archivo ya conoce su contenido; la respuesta dice si es la versión vigente del registro, si es una versión anterior registrada y si sus firmas son válidas. Responde con CORS sólo a los orígenes configurados (sitio público, ADR-033), sin credenciales; el PDF va del navegador directo a Titula.
+      security: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [archivo]
+              properties:
+                archivo: { type: string, contentMediaType: application/pdf }
+      responses:
+        '200':
+          description: Resultado de la verificación del archivo.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [reconocido]
+                properties:
+                  reconocido: { type: boolean }
+                  motivo: { type: string }
+                  folio: { type: string }
+                  estado: { $ref: '#/components/schemas/EstadoTitulo' }
+                  es_version_vigente: { type: boolean }
+                  es_version_registrada: { type: boolean }
+                  firmas:
+                    type: array
+                    items: { type: object }
+
+  /v1/webhooks:
+    post:
+      tags: [Webhooks]
+      operationId: registrarWebhook
+      x-autenticacion-reciente: true
+      summary: Registrar un destino de avisos
+      description: |
+        Cada aviso es un POST con el evento, firmado en `Titula-Firma` (`t=<unix>,v1=<HMAC-SHA256 de "t.cuerpo">`).
+        Se entrega al menos una vez y en orden de registro; deduplica por `Titula-Aviso-Id` y ordena por la
+        `secuencia` del evento. Sólo un 2xx cuenta como recibido; las redirecciones no se siguen.
+        Reintentos con espera creciente durante 4 días; después, recupera con `GET /v1/avisos` (ADR-017).
+
+        El destino debe ser `https`, en el puerto 443 u 8443, con un nombre público. Al entregar, Titula se
+        niega a conectarse a direcciones privadas o internas aunque el nombre resuelva a ellas.
+      security:
+        - oauth2: [webhooks:administrar]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [url, tipos]
+              properties:
+                url: { type: string, format: uri, pattern: '^https://', maxLength: 2048 }
+                tipos:
+                  type: array
+                  minItems: 1
+                  items:
+                    $ref: './schemas/evento.schema.json#/properties/tipo'
+      responses:
+        '201':
+          description: Destino registrado. El secreto para validar firmas se muestra una sola vez.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Webhook'
+                  - type: object
+                    required: [secreto]
+                    properties:
+                      secreto: { type: string }
+        default: { $ref: '#/components/responses/Error' }
+    get:
+      tags: [Webhooks]
+      operationId: listarWebhooks
+      summary: Listar destinos de avisos
+      security:
+        - oauth2: [webhooks:administrar]
+      responses:
+        '200':
+          description: Destinos.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [datos]
+                properties:
+                  datos:
+                    type: array
+                    items: { $ref: '#/components/schemas/Webhook' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/webhooks/{webhook_id}:
+    parameters:
+      - name: webhook_id
+        in: path
+        required: true
+        schema: { type: string, pattern: '^wh_[0-9A-HJKMNP-TV-Z]{26}$' }
+    delete:
+      tags: [Webhooks]
+      operationId: eliminarWebhook
+      x-autenticacion-reciente: true
+      summary: Eliminar un destino de avisos
+      security:
+        - oauth2: [webhooks:administrar]
+      responses:
+        '204':
+          description: Eliminado.
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/avisos:
+    get:
+      tags: [Webhooks]
+      operationId: listarAvisos
+      summary: Volver a pedir avisos enviados
+      description: Bitácora de avisos de los últimos 30 días, para recuperar los que el sistema del cliente no recibió.
+      security:
+        - oauth2: [webhooks:administrar]
+      parameters:
+        - name: desde
+          in: query
+          required: true
+          schema: { type: string, format: date-time }
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limite'
+      responses:
+        '200':
+          description: Avisos.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [datos]
+                properties:
+                  datos:
+                    type: array
+                    items: { $ref: '#/components/schemas/Aviso' }
+                  siguiente_cursor:
+                    type: [string, 'null']
+        default: { $ref: '#/components/responses/Error' }
+
+webhooks:
+  evento:
+    post:
+      summary: Aviso de un evento nuevo en un título del emisor
+      description: |
+        Encabezados: `Titula-Firma` = `t=<unix>,v1=<HMAC-SHA256 hex de "t.cuerpo" con el secreto>`, `Titula-Aviso-Id`.
+        Reintentos con espera creciente durante 4 días (ADR-017). El destino debe responder 2xx en menos de 10 s y tolerar duplicados (usar `Titula-Aviso-Id`).
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Aviso' }
+      responses:
+        '200':
+          description: Recibido.
+
+components:
+  securitySchemes:
+    oauth2:
+      type: oauth2
+      description: |
+        Credenciales de cliente por emisor y por ambiente (ADR-015). El cliente se autentica ante el servidor de
+        autorización con `private_key_jwt` (RFC 7523) y recibe un JWT de acceso de RFC 9068 (`typ: at+jwt`).
+        Titula comprueba firma, emisor, audiencia, vigencia y alcances en cada petición. Valen los alcances que
+        trae el token y que el registro del cliente permite. Sin token o con token inválido: 401; sin el alcance
+        de la operación: 403; ambos con `WWW-Authenticate` (RFC 6750). Los bancos podrán además usar mTLS
+        (RFC 8705). En el sandbox también se aceptan tokens fijos de prueba.
+
+        Personas (ADR-032): la consola entra con código de autorización y PKCE y llama con el token de la persona.
+        El token se resuelve al cliente de la organización de la persona y valen sólo los roles otorgados en esa
+        organización. Las operaciones marcadas `x-autenticacion-reciente` exigen, a una persona, haber entrado con
+        un factor fuerte hace poco; si no, 401 con `error="insufficient_user_authentication"` y `max_age`
+        (RFC 9470). Los clientes de sistema no cambian.
+      flows:
+        authorizationCode:
+          authorizationUrl: https://auth.titula.mx/oauth/v2/authorize
+          tokenUrl: https://auth.titula.mx/oauth/v2/token
+          scopes: &alcances
+            titulos:leer: Consultar títulos, eventos y documentos.
+            titulos:emitir: Crear títulos, pedir firmas, anular borradores y agregar avales.
+            titulos:endosar: Iniciar endosos como tenedor y pedir su firma.
+            titulos:pagos: Registrar pagos.
+            titulos:cancelar: Cancelar títulos como tenedor.
+            titulos:consulta-judicial: Habilitar y revocar códigos de consulta judicial (ADR-027).
+            webhooks:administrar: Administrar destinos de avisos.
+        clientCredentials:
+          tokenUrl: https://auth.titula.mx/oauth/v2/token
+          scopes: *alcances
+
+  parameters:
+    Folio:
+      name: folio
+      in: path
+      required: true
+      schema: { type: string, pattern: '^TT-[0-9A-HJKMNP-TV-Z]{26}$' }
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: Valor único por operación (por ejemplo un UUID). Se guarda 30 días.
+      schema: { type: string, minLength: 16, maxLength: 128 }
+    Cursor:
+      name: cursor
+      in: query
+      schema: { type: string }
+    Limite:
+      name: limite
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+
+  responses:
+    Error:
+      description: Error.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problema' }
+    NoEncontrado:
+      description: No existe o el cliente no tiene permiso de verlo.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problema' }
+    Prohibido:
+      description: El cliente no es el tenedor ni tiene su permiso.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problema' }
+    Conflicto:
+      description: El estado del título no permite la operación, o la misma Idempotency-Key se usó con otro cuerpo.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problema' }
+    NoProcesable:
+      description: Datos válidos en forma pero no en fondo (por ejemplo, un pago mayor al saldo).
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problema' }
+
+  schemas:
+    EstadoTitulo:
+      type: string
+      enum: [borrador, vigente, vencido, pagado, cancelado, anulado]
+      description: Calculado a partir de los eventos. `vencido` no es un evento.
+
+    Plantilla:
+      type: object
+      required: [id, version, nombre, nivel_firma, vigente]
+      properties:
+        id: { type: string }
+        version: { type: integer }
+        nombre: { type: string }
+        nivel_firma:
+          type: string
+          enum: [A1, A2, B]
+        vencimiento_anticipado:
+          type: boolean
+          description: Si el texto incluye la cláusula para series de pagarés.
+        vigente: { type: boolean }
+
+    CrearTitulo:
+      type: object
+      additionalProperties: false
+      required: [plantilla_id, importe, beneficiario, suscriptores, vencimiento, lugar_pago]
+      properties:
+        plantilla_id: { type: string }
+        importe: { $ref: './schemas/titulo-pagare.schema.json#/$defs/dinero' }
+        beneficiario: { $ref: './schemas/titulo-pagare.schema.json#/$defs/persona' }
+        suscriptores:
+          type: array
+          minItems: 1
+          maxItems: 10
+          items: { $ref: './schemas/titulo-pagare.schema.json#/$defs/firmante' }
+        avalistas:
+          type: array
+          maxItems: 10
+          items: { $ref: './schemas/titulo-pagare.schema.json#/$defs/aval' }
+        vencimiento: { $ref: './schemas/titulo-pagare.schema.json#/$defs/vencimiento' }
+        lugar_pago: { $ref: './schemas/titulo-pagare.schema.json#/$defs/domicilio' }
+        domiciliatario: { $ref: './schemas/titulo-pagare.schema.json#/$defs/persona' }
+        intereses: { $ref: './schemas/titulo-pagare.schema.json#/$defs/intereses' }
+        serie: { $ref: './schemas/titulo-pagare.schema.json#/$defs/serie' }
+        lugar_suscripcion:
+          type: string
+          description: Ciudad y entidad donde se suscribe. Si falta, se usa el municipio y la entidad del lugar de pago. La fecha de suscripción es la del día en que se crea el título (hora de la Ciudad de México); el suscriptor debe firmar ese mismo día.
+        expira_en:
+          type: string
+          format: date-time
+          description: Si las firmas no se completan antes, el borrador se anula solo. Máximo 30 días.
+        referencia_externa: { type: string, maxLength: 128 }
+        metadatos:
+          type: object
+          maxProperties: 20
+          additionalProperties: { type: string, maxLength: 500 }
+
+    Titulo:
+      type: object
+      required: [folio, estado, ambiente, titulo, firmas, creado_en]
+      properties:
+        folio: { type: string }
+        estado: { $ref: '#/components/schemas/EstadoTitulo' }
+        ambiente:
+          type: string
+          enum: [sandbox, produccion]
+        titulo: { $ref: './schemas/titulo-pagare.schema.json' }
+        firmas:
+          type: array
+          items:
+            type: object
+            required: [firmante_id, rol, estado]
+            properties:
+              firmante_id: { type: string }
+              rol:
+                type: string
+                enum: [suscriptor, aval, endosante]
+              estado:
+                type: string
+                enum: [pendiente, firmada, rechazada, expirada]
+              firmada_en: { type: [string, 'null'], format: date-time }
+        tenedor:
+          description: Tenedor actual. Null mientras es borrador.
+          oneOf:
+            - type: 'null'
+            - $ref: './schemas/titulo-pagare.schema.json#/$defs/persona'
+        saldo:
+          description: Saldo pendiente calculado con los pagos registrados.
+          oneOf:
+            - type: 'null'
+            - $ref: './schemas/titulo-pagare.schema.json#/$defs/dinero'
+        creado_en: { type: string, format: date-time }
+        emitido_en: { type: [string, 'null'], format: date-time }
+        ultimo_evento:
+          type: object
+          properties:
+            secuencia: { type: integer }
+            hash: { $ref: './schemas/titulo-pagare.schema.json#/$defs/hash' }
+        circulacion:
+          type: object
+          description: Lo ocurrido después de la emisión, calculado a partir de los eventos.
+          properties:
+            en_garantia: { type: boolean }
+            acreedor_prendario:
+              oneOf:
+                - type: 'null'
+                - $ref: './schemas/titulo-pagare.schema.json#/$defs/persona'
+            procuradores:
+              type: array
+              items: { $ref: './schemas/titulo-pagare.schema.json#/$defs/persona' }
+            endosos:
+              type: array
+              items:
+                type: object
+                properties:
+                  clase: { type: string }
+                  endosante: { $ref: './schemas/titulo-pagare.schema.json#/$defs/persona' }
+                  endosatario: { $ref: './schemas/titulo-pagare.schema.json#/$defs/persona' }
+                  sin_responsabilidad: { type: boolean }
+                  fecha: { type: string, format: date-time }
+            avales_posteriores:
+              type: array
+              items:
+                type: object
+                properties:
+                  avalista: { $ref: './schemas/titulo-pagare.schema.json#/$defs/persona' }
+                  avalado: { type: string }
+                  fecha: { type: string, format: date-time }
+            pagos:
+              type: array
+              items:
+                type: object
+                properties:
+                  importe: { $ref: './schemas/titulo-pagare.schema.json#/$defs/dinero' }
+                  fecha_valor: { type: string, format: date }
+                  medio: { type: string }
+                  clave_rastreo: { type: [string, 'null'] }
+                  saldo_despues: { $ref: './schemas/titulo-pagare.schema.json#/$defs/dinero' }
+
+    SesionFirma:
+      type: object
+      required: [id, url, expira_en]
+      properties:
+        id: { type: string }
+        url:
+          type: string
+          format: uri
+          description: Un solo uso. No compartir ni guardar en bitácoras.
+        expira_en: { type: string, format: date-time }
+        verificacion_identidad:
+          type: object
+          required: [requerida, estado]
+          properties:
+            requerida: { type: boolean }
+            estado:
+              type: string
+              enum: [no_requerida, pendiente, en_proceso, verificada, fallida, agotada]
+              description: |
+                `fallida` admite otro intento; `agotada` ya no (se pide una liga nueva). La verificación aprobada queda
+                como evidencia `verificacion_identidad` del evento `firma.registrada`, con una constancia de verificación
+                (PDF/A-3b) que va con su constancia NOM-151 en el expediente (ADR-025).
+
+    OperacionPendiente:
+      type: object
+      required: [id, tipo, estado, firmas_pendientes]
+      properties:
+        id: { type: string }
+        tipo:
+          type: string
+          enum: [aval, endoso]
+        estado:
+          type: string
+          enum: [pendiente_firma, registrada, expirada]
+        firmas_pendientes:
+          type: array
+          items: { type: string }
+          description: firmante_id a quienes hay que pedir sesión de firma.
+        espacio:
+          type: integer
+          minimum: 1
+          description: |
+            Espacio de la hoja «Endosos y avales» del título donde se firmará el acto (ADR-026). Si falta, el título no
+            tiene espacio libre y el acto se firma en una constancia aparte.
+
+    PruebaInclusion:
+      type: object
+      required: [evento_id, evento_hash, lote, huella_lote, indice, tamano, camino, anclajes]
+      properties:
+        evento_id: { type: string }
+        evento_hash: { $ref: './schemas/titulo-pagare.schema.json#/$defs/hash' }
+        lote: { $ref: './schemas/lote.schema.json' }
+        huella_lote:
+          $ref: './schemas/titulo-pagare.schema.json#/$defs/hash'
+          description: SHA-256 de la cabecera del lote serializada con JCS. Es lo que se ancla.
+        indice:
+          type: integer
+          minimum: 0
+          description: Posición del evento en el lote (desde 0).
+        tamano:
+          type: integer
+          minimum: 1
+        camino:
+          type: array
+          description: Hermanos desde la hoja hasta la raíz. `lado` dice de qué lado está el hermano.
+          items:
+            type: object
+            required: [lado, hash]
+            properties:
+              lado:
+                type: string
+                enum: [izquierda, derecha]
+              hash: { type: string, pattern: '^[0-9a-f]{64}$' }
+        anclajes:
+          type: array
+          minItems: 1
+          items: { $ref: '#/components/schemas/Anclaje' }
+
+    Anclaje:
+      type: object
+      required: [tipo, referencia, fecha, confirmado]
+      properties:
+        tipo:
+          type: string
+          enum: [sello_tiempo_psc, cadena_publica]
+        red:
+          type: string
+          description: Para `cadena_publica`, `bitcoin` en producción y `sandbox` en pruebas.
+        referencia:
+          type: string
+          description: Número de serie del sello o identificador de la transacción.
+        fecha: { type: string, format: date-time }
+        confirmado:
+          type: boolean
+          description: En `cadena_publica`, false mientras la huella no entra a un bloque.
+        prueba:
+          type: string
+          contentEncoding: base64
+          description: Sello RFC 3161 en DER, o archivo `.ots` de OpenTimestamps.
+
+    Lote:
+      type: object
+      required: [lote, huella, anclajes]
+      properties:
+        lote: { $ref: './schemas/lote.schema.json' }
+        huella: { $ref: './schemas/titulo-pagare.schema.json#/$defs/hash' }
+        anclajes:
+          type: array
+          items: { $ref: '#/components/schemas/Anclaje' }
+
+    VerificacionPublica:
+      type: object
+      required: [folio, estado, ambiente, cadena_integra]
+      properties:
+        folio: { type: string }
+        estado: { $ref: '#/components/schemas/EstadoTitulo' }
+        ambiente:
+          type: string
+          enum: [sandbox, produccion]
+        emitido_en: { type: [string, 'null'], format: date }
+        cadena_integra: { type: boolean }
+        ultimo_anclaje: { type: [string, 'null'], format: date-time }
+
+    Webhook:
+      type: object
+      required: [id, url, tipos, activo]
+      properties:
+        id: { type: string }
+        url: { type: string, format: uri }
+        tipos:
+          type: array
+          items: { type: string }
+        activo: { type: boolean }
+
+    Aviso:
+      type: object
+      required: [id, creado_en, evento, estado, intentos]
+      properties:
+        id: { type: string }
+        webhook_id: { type: string }
+        creado_en: { type: string, format: date-time }
+        estado:
+          type: string
+          enum: [pendiente, entregado, agotado, cancelado]
+          description: '`agotado`: se acabaron los reintentos. `cancelado`: el destino se dio de baja antes de entregarlo.'
+        intentos: { type: integer, minimum: 0 }
+        entregado_en: { type: [string, 'null'], format: date-time }
+        ultimo_codigo:
+          type: [integer, 'null']
+          description: Último código HTTP recibido (0 si no hubo respuesta).
+        evento: { $ref: './schemas/evento.schema.json' }
+
+    ConsultaJudicial:
+      type: object
+      required: [id, folio, estado, habilitada_por, creada_en, expira_en, propia, accesos]
+      properties:
+        id: { type: string, pattern: '^cj_[0-9A-HJKMNP-TV-Z]{26}$' }
+        folio: { type: string }
+        estado:
+          type: string
+          enum: [vigente, vencida, revocada]
+        habilitada_por:
+          type: string
+          enum: [emisor, tenedor, procurador, acreedor_prendario]
+          description: Papel en el título de quien la habilitó, al momento de habilitarla.
+        juzgado: { type: [string, 'null'] }
+        expediente_judicial: { type: [string, 'null'] }
+        creada_en: { type: string, format: date-time }
+        expira_en: { type: string, format: date-time }
+        revocada_en: { type: [string, 'null'], format: date-time }
+        propia:
+          type: boolean
+          description: La habilitó el mismo cliente que consulta; sólo ese cliente puede revocarla.
+        accesos:
+          type: object
+          required: [total]
+          properties:
+            total: { type: integer, minimum: 0 }
+            ultimo: { type: [string, 'null'], format: date-time }
+
+    ConsultaJudicialCreada:
+      allOf:
+        - $ref: '#/components/schemas/ConsultaJudicial'
+        - type: object
+          required: [codigo, url]
+          properties:
+            codigo:
+              type: string
+              pattern: '^TJ(-[0-9A-HJKMNP-TV-Z]{4}){5}$'
+              description: Se muestra sólo en esta respuesta (y en su repetición por Idempotency-Key).
+            url:
+              type: string
+              format: uri
+              description: Página de consulta para el juzgado.
+
+    ConsultaJudicialPublica:
+      type: object
+      required: [folio, ambiente, consultado_en, consulta, titulo, integridad, enlaces]
+      properties:
+        folio: { type: string }
+        ambiente:
+          type: string
+          enum: [sandbox, produccion]
+        consultado_en: { type: string, format: date-time }
+        consulta:
+          type: object
+          required: [id, habilitada_por, creada_en, expira_en]
+          properties:
+            id: { type: string }
+            habilitada_por: { type: string, enum: [emisor, tenedor, procurador, acreedor_prendario] }
+            juzgado: { type: [string, 'null'] }
+            expediente_judicial: { type: [string, 'null'] }
+            creada_en: { type: string, format: date-time }
+            expira_en: { type: string, format: date-time }
+        titulo: { $ref: '#/components/schemas/Titulo' }
+        integridad:
+          type: object
+          required: [cadena_integra, firmas_validas, hash_pdf_vigente, constancias_nom151]
+          properties:
+            cadena_integra: { type: boolean }
+            detalle_cadena: { type: [string, 'null'] }
+            firmas_validas:
+              type: boolean
+              description: Todas las firmas del PDF vigente intactas, válidas y con cadena confiable.
+            hash_pdf_vigente: { type: object }
+            ultimo_anclaje: { type: [string, 'null'], format: date-time }
+            constancias_nom151:
+              type: array
+              items: { type: string }
+              description: Folios del PSC de las constancias NOM-151 del título.
+        enlaces:
+          type: object
+          required: [pagina, documento, expediente]
+          properties:
+            pagina: { type: string, format: uri }
+            documento: { type: string, format: uri }
+            expediente: { type: string, format: uri }
+
+    Problema:
+      type: object
+      description: RFC 9457.
+      required: [type, title, status]
+      properties:
+        type: { type: string, format: uri }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        instance: { type: string }
+        errores:
+          type: array
+          items:
+            type: object
+            required: [campo, mensaje]
+            properties:
+              campo: { type: string }
+              mensaje: { type: string }

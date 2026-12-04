@@ -1,0 +1,37 @@
+{
+  "evento_id": "ev_01JDQ7Z8K4M2N6P8R0S2T4V6X1",
+  "evento_hash": {
+    "alg": "sha-256",
+    "valor": "fd67ea98f0c03be2eb5720f9295ce3055e887e66d1e3f71d51a397f069732207"
+  },
+  "lote": {
+    "formato": "titula.lote/0.1",
+    "id": "lt_01JDQ7Z8K4M2N6P8R0S2T4V6X3",
+    "secuencia": 1,
+    "cerrado_en": "2026-11-27T20:10:00Z",
+    "ambiente": "sandbox",
+    "cantidad": 3,
+    "arbol": "rfc9162-sha256",
+    "raiz": {
+      "alg": "sha-256",
+      "valor": "424d479dbe18861fb2e4021a15fd3d0f917284e093e2d07a9d0ed07500f4702d"
+    },
+    "cabecera_anterior": null
+  },
+  "indice": 1,
+  "tamano": 3,
+  "camino": [
+    {
+      "lado": "izquierda",
+      "hash": "4251cff80be28844d5bae568decf946316c230b8f39a627f2c1c70070f5bd77b"
+    },
+    {
+      "lado": "derecha",
+      "hash": "b0efb4c9e07eb0d3d6fe2ec6321d7ea1013359119bc1902cb2daabae0fb967da"
+    }
+  ],
+  "huella_lote": {
+    "alg": "sha-256",
+    "valor": "9bd9ea2c9a5931372ec327a3fe6af6c8828d42f08e73101be0e5ad802e233b3c"
+  }
+}

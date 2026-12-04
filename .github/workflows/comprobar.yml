@@ -1,0 +1,31 @@
+# Generado desde titula-core (spec/publico/comprobar.yml, ADR-034). No se edita aquí.
+name: Comprobar el paquete
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  comprobar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cada archivo coincide con MANIFIESTO.json y no hay archivos de más
+        run: |
+          python3 - <<'PY'
+          import hashlib, json, pathlib, sys
+          raiz = pathlib.Path(".")
+          m = json.loads((raiz / "MANIFIESTO.json").read_text(encoding="utf-8"))
+          errores = []
+          for destino, datos in m["archivos"].items():
+              ruta = raiz / destino
+              if not ruta.is_file():
+                  errores.append(f"falta {destino}")
+              elif hashlib.sha256(ruta.read_bytes()).hexdigest() != datos["sha256"]:
+                  errores.append(f"{destino} no coincide con el manifiesto")
+          presentes = {p.as_posix() for p in raiz.rglob("*") if p.is_file() and ".git" not in p.parts}
+          extra = presentes - set(m["archivos"]) - {"MANIFIESTO.json", "LICENSE", "LICENSE-especificacion"}
+          errores += [f"{p} no está en el manifiesto" for p in sorted(extra)]
+          print("\n".join(errores) or f"{len(m['archivos'])} archivos coinciden (titula-core {m['commit_titula_core'][:12]})")
+          sys.exit(1 if errores else 0)
+          PY

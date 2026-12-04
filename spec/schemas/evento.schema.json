@@ -1,0 +1,131 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://spec.titula.mx/0.1/evento.schema.json",
+  "title": "Evento del registro Titula, formato 0.1",
+  "description": "Unidad del registro de solo agregar. La vida de un título es la secuencia ordenada de sus eventos; el estado actual (quién es el tenedor, cuánto se ha pagado) se calcula a partir de ellos y nunca se guarda como dato editable.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "formato",
+    "id",
+    "tipo",
+    "folio",
+    "secuencia",
+    "ocurrido_en",
+    "registrado_en",
+    "actor",
+    "datos",
+    "hash_anterior",
+    "hash"
+  ],
+  "properties": {
+    "formato": { "const": "titula.evento/0.1" },
+    "id": {
+      "type": "string",
+      "pattern": "^ev_[0-9A-HJKMNP-TV-Z]{26}$"
+    },
+    "tipo": {
+      "enum": [
+        "titulo.creado",
+        "titulo.anulado",
+        "firma.registrada",
+        "titulo.emitido",
+        "aval.registrado",
+        "endoso.registrado",
+        "pago.registrado",
+        "titulo.pagado",
+        "titulo.cancelado",
+        "constancia.emitida",
+        "sello.renovado"
+      ],
+      "description": "Los anclajes públicos no son eventos de un título: viven en una bitácora global de lotes y cada evento obtiene su prueba de inclusión (ver eventos.md)."
+    },
+    "folio": {
+      "type": "string",
+      "pattern": "^TT-[0-9A-HJKMNP-TV-Z]{26}$"
+    },
+    "secuencia": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Posición del evento dentro de la cadena del título. Sin huecos: el evento n+1 apunta al hash del evento n."
+    },
+    "ocurrido_en": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Momento del acto según el sello de tiempo del PSC cuando lo hay; si no, según el reloj del núcleo."
+    },
+    "registrado_en": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Momento en que el núcleo lo escribió. Siempre UTC con zona explícita."
+    },
+    "actor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tipo", "id"],
+      "properties": {
+        "tipo": {
+          "enum": ["emisor", "firmante", "tenedor", "titula", "psc"],
+          "description": "Quién provocó el evento. 'titula' sólo para eventos técnicos (constancias, resellados, anclajes)."
+        },
+        "id": { "type": "string" },
+        "cliente_api": {
+          "type": "string",
+          "pattern": "^(ca_[0-9A-HJKMNP-TV-Z]{26}|sandbox)$",
+          "description": "Cliente de API que originó el evento: el que hizo la llamada, o el que abrió la sesión de firma o la operación que lo produjo. Es el id del registro de clientes (ca_…), que es de solo agregar y guarda el emisor del token, el client_id y los alcances; 'sandbox' para los tokens fijos del sandbox. Los eventos que el núcleo genera por su cuenta (emisión, pago total, constancias) no lo llevan."
+        },
+        "persona": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,64}$",
+          "description": "Persona que actuó desde la consola (ADR-032): el identificador opaco (sub) de su cuenta en el servidor de autorización de Titula, sin nombre ni correo. Sólo cuando la llamada vino con el token de una persona; los clientes de sistema no lo llevan."
+        }
+      }
+    },
+    "datos": {
+      "type": "object",
+      "description": "Contenido propio de cada tipo. Ver 'eventos.md'. Nunca contiene datos personales que no estén ya en el título."
+    },
+    "evidencias": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["tipo", "hash"],
+        "properties": {
+          "tipo": {
+            "enum": [
+              "pdf_firmado",
+              "firma_pades",
+              "sello_tiempo",
+              "constancia_nom151",
+              "verificacion_identidad",
+              "constancia_verificacion",
+              "comprobante_pago_cep",
+              "anclaje"
+            ]
+          },
+          "hash": { "$ref": "titulo-pagare.schema.json#/$defs/hash" },
+          "ubicacion": {
+            "type": "string",
+            "description": "Ruta interna del objeto en almacenamiento con retención bloqueada. No es pública."
+          },
+          "emitida_por": { "type": "string" }
+        }
+      }
+    },
+    "hash_anterior": {
+      "oneOf": [
+        { "type": "null" },
+        { "$ref": "titulo-pagare.schema.json#/$defs/hash" }
+      ],
+      "description": "Hash del evento anterior del mismo título; null sólo en secuencia 1."
+    },
+    "hash": {
+      "$ref": "titulo-pagare.schema.json#/$defs/hash",
+      "description": "Hash del evento canonicalizado con JCS (RFC 8785), sin el campo 'hash'."
+    }
+  },
+  "if": { "properties": { "secuencia": { "const": 1 } } },
+  "then": { "properties": { "hash_anterior": { "type": "null" }, "tipo": { "const": "titulo.creado" } } },
+  "else": { "properties": { "hash_anterior": { "type": "object" } } }
+}

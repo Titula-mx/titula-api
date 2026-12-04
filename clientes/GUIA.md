@@ -1,0 +1,154 @@
+# Titula · Guía para desarrolladores (API v0.1, sandbox)
+
+Esta guía explica cómo conectar tu sistema a Titula para emitir, firmar, circular y verificar pagarés electrónicos. El contrato que manda es `spec/openapi.yaml`. Si esta guía y la especificación no coinciden, vale la especificación, y avísanos para corregir la guía.
+
+El sandbox no tiene efecto legal. Usa sólo datos de prueba: no admite personas, RFC ni CURP reales.
+
+## 1. Antes de empezar
+
+Titula te da de alta como **cliente de API**. Esa alta incluye:
+
+| Qué | Para qué |
+|---|---|
+| Usuario de servicio en el Zitadel de Titula, con su llave (JSON) | Pedir tokens. La llave es un secreto: guárdala en el gestor de secretos de tu plataforma, nunca en código, chats ni repositorios. |
+| Emisor al que representas | Cada título que creas queda a nombre de ese emisor. No ves ni operas títulos de otros emisores: para ti no existen (404). |
+| Alcances permitidos | Qué puedes hacer (tabla de la sección 3). |
+| Orígenes de retorno | Las direcciones `https://nombre[:puerto]` a las que puede regresar el firmante (`url_retorno`, ADR-021). |
+
+Hoy el alta la hace el equipo de Titula. Todavía no hay consola de autoservicio.
+
+**Ambientes**
+
+| Ambiente | API | Zitadel |
+|---|---|---|
+| Sandbox | `https://sandbox.api.titula.mx` (ADR-024). Mientras se da de alta el DNS: `https://titula-api-921216405450.northamerica-south1.run.app` | `titula-sandbox-3ze23e.us1.zitadel.cloud`, proyecto `401955729310774522` (`herramientas/zitadel-sandbox.json`) |
+| Producción | `https://api.titula.mx` | `https://auth.titula.mx` (aún no disponible) |
+
+## 2. Cliente oficial o HTTP directo
+
+- **JavaScript:** `clientes/js/titula.mjs`. Un solo archivo sin dependencias, para Cloudflare Workers (funciones de Base44), Deno, Node 20+ y navegadores. Ya hace por ti lo que piden las secciones 3 a 6: tokens, idempotencia obligatoria, montos como texto, reintentos seguros y validación de avisos. Trae tipos en JSDoc: TypeScript y `deno check` lo revisan sin avisos y marcan los usos equivocados. Instrucciones en `clientes/js/LEEME.md`.
+- **Otro lenguaje:** genera el cliente desde `spec/openapi.yaml` o llama por HTTP. Esta guía dice lo que tu código debe cumplir.
+
+## 3. Autenticación
+
+1. Firma un JWT con la llave de tu usuario de servicio (`private_key_jwt`, RFC 7523; `iss` y `sub` = `userId`, `aud` = el emisor de Zitadel).
+2. Cámbialo en `POST {zitadel}/oauth/v2/token` por un token de acceso, con `grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer` y los alcances `openid urn:zitadel:iam:org:project:id:{proyecto}:aud urn:zitadel:iam:org:projects:roles`.
+3. Manda el token en `Authorization: Bearer …`. Vive a lo más una hora. Guárdalo en memoria y pide otro antes de que venza.
+
+`herramientas/token_zitadel.py` hace los pasos 1 y 2 desde tu computadora, para probar con curl.
+
+Errores: sin token o con token inválido, 401; sin el alcance, 403. Un 401 no procesó nada: pide un token nuevo y reintenta una vez.
+
+| Alcance | Operaciones |
+|---|---|
+| `titulos:leer` | listarPlantillas, listarTitulos, obtenerTitulo, listarEventos, obtenerPruebaInclusion, descargarDocumento, descargarExpediente, listarConsultasJudiciales, cerrarLoteSandbox |
+| `titulos:emitir` | crearTitulo, crearSesionFirma, anularTitulo, agregarAval |
+| `titulos:endosar` | endosarTitulo |
+| `titulos:pagos` | registrarPago |
+| `titulos:cancelar` | cancelarTitulo |
+| `titulos:consulta-judicial` | crearConsultaJudicial, revocarConsultaJudicial (ADR-027) |
+| `webhooks:administrar` | registrarWebhook, listarWebhooks, eliminarWebhook, listarAvisos |
+| (pública) | verificarFolio, verificarArchivo, consultarTituloJudicial |
+
+## 4. Reglas que la API exige siempre
+
+- **Idempotencia.** Toda operación que crea o mueve un título exige `Idempotency-Key` (16 a 128 caracteres; Titula la guarda 30 días).
+  - Derívala de tu propio registro, por ejemplo `portal-pagare-{id}-v{version}`, y repite la misma en cada reintento.
+  - Una llave nueva por intento anula la protección y puede crear dos títulos.
+  - La misma llave con otro cuerpo responde 409. Una llave cuya operación falló queda libre.
+- **Montos como texto decimal:** `{"monto": "150000.00", "moneda": "MXN"}`. Nunca como número: un flotante pierde centavos y la API lo rechaza.
+- **Fechas en ISO 8601** y campos en español, tal como los nombra la especificación.
+- **Errores en RFC 9457** (`application/problem+json`): `type`, `title`, `status`, `detail`, y `errores[]` con `campo` y `mensaje` cuando el cuerpo no pasa la validación (422).
+- **Reintentos.** Reintenta sólo lecturas y operaciones con idempotencia, ante falla de red, 429, 502, 503 o 504, con espera creciente. Respeta `Retry-After`.
+- **Paginación.** `listarTitulos` acepta `estado`, `referencia_externa`, `serie`, `cursor` y `limite` (1 a 200, 50 por omisión).
+
+## 5. Ciclo de vida de un pagaré
+
+```
+crearTitulo ─► borrador ──firmas completas──► vigente ──► pagado
+                 │                              ├──► vencido   (calculado; no es un evento)
+                 │                              └──► cancelado
+                 └──anularTitulo o expira_en──► anulado
+```
+
+1. **Elegir plantilla.** `listarPlantillas`. En el sandbox, `pl_pagare_simple`.
+2. **Crear el título.** `crearTitulo` con `plantilla_id`, `importe`, `beneficiario`, `suscriptores`, `vencimiento` y `lugar_pago`. Opcionales: `avalistas`, `intereses`, `serie`, `domiciliatario`, `lugar_suscripcion`, `expira_en` (máximo 30 días), `referencia_externa` (tu id, hasta 128 caracteres) y `metadatos`.
+   - Una persona moral firma por medio de su representante, con su poder.
+   - Responde con el `folio` (`TT-` y 26 caracteres) y el título en `borrador`.
+   - **La fecha de suscripción es el día en que creas el título, en hora de la Ciudad de México, y el suscriptor debe firmar ese mismo día.** Crea el título cuando el firmante esté listo. Si no firmó, deja que expire o anúlalo y crea otro al día siguiente.
+3. **Pedir la firma.** `crearSesionFirma` con `firmante_id` (de `firmas` en el título) y `url_retorno` (su origen debe estar registrado).
+   - Responde con una `url` de un solo uso, que expira en 24 horas. Llévala al firmante y no la guardes ni la escribas en bitácoras.
+   - Con `verificar_identidad: true`, el firmante verifica su identidad antes de firmar: INE, CURP ante RENAPO, prueba de vida y comparación facial (ADR-019). Para eso, la persona física que firma debe tener CURP en el título.
+     Titula deja una **constancia de verificación de identidad** (PDF/A-3b, con su constancia NOM-151) que dice qué se verificó, con qué resultado y para qué firma. Va en el expediente (ADR-025).
+   - `enviar_por: correo|sms` y `modo: insertado` aún no están disponibles: responden 422.
+4. **El firmante firma en la página de Titula** con su e.firma. La llave y la contraseña se usan sólo en su navegador: tu sistema y la API nunca las reciben (ADR-008, ADR-012). Al terminar, la página muestra «Regresar» hacia tu `url_retorno`, sin parámetros.
+5. **Confirmar el resultado** por avisos (sección 6) o con `obtenerTitulo`, nunca por la URL de regreso. Con todas las firmas, Titula registra la constancia NOM-151 y `titulo.emitido`: el título queda `vigente`, con el beneficiario como tenedor.
+6. **Circular y cobrar.**
+   - `agregarAval`: avales posteriores.
+   - `endosarTitulo`: endosos en propiedad, en procuración o en garantía. Cada uno se firma como una constancia aparte.
+   - `registrarPago`: pagos parciales o totales, validados contra el CEP. Con saldo cero, el título queda `pagado`.
+   - `cancelarTitulo`: cancelación por el tenedor.
+7. **Evidencia.**
+   - `descargarDocumento`: el PDF firmado (PAdES B-LTA).
+   - `listarEventos`: la cadena de eventos, que se puede recalcular con JCS y SHA-256.
+   - `obtenerPruebaInclusion`: la prueba de Merkle de un evento.
+   - `descargarExpediente`: un ZIP con todo lo anterior, las constancias de verificación de identidad, la validación y las raíces de confianza, para verificar sin Titula. Titula lo arma en cada descarga, así que su huella cambia. Compara el PDF, no el ZIP.
+
+## 6. Avisos (webhooks)
+
+1. `registrarWebhook` con tu URL `https`. La respuesta trae el **secreto una sola vez**: guárdalo como secreto.
+2. Cada aviso llega por POST con:
+   - `Titula-Firma: t=<unix>,v1=<hex>`: HMAC-SHA256 de `"{t}.{cuerpo}"` con tu secreto;
+   - `Titula-Aviso-Id`.
+3. En tu destino:
+   - valida la firma sobre los **bytes tal como llegaron** (no vuelvas a serializar el JSON) y rechaza marcas de tiempo de más de 5 minutos;
+   - deduplica por `Titula-Aviso-Id`: el aviso llega al menos una vez y puede repetirse;
+   - ordena por `evento.secuencia` y vuelve a leer el título con `obtenerTitulo` antes de cambiar nada en tu sistema;
+   - responde 2xx en menos de 10 segundos, y sólo después de guardar el aviso.
+4. Si fallas, Titula reintenta con espera creciente durante 4 días (ADR-017). Si algo se perdió, recupéralo con `listarAvisos`.
+
+Titula no entrega avisos a direcciones internas ni sigue redirecciones.
+
+## 7. Verificación pública
+
+Sin credenciales, cualquiera puede comprobar un título:
+
+- `verificarFolio`: estado e integridad, sin nombres ni montos.
+- `verificarArchivo`: dice si un PDF es la versión vigente o una anterior registrada, y si sus firmas son válidas.
+
+### Consulta judicial (ADR-027)
+
+En un juicio ejecutivo o en una oposición a la cancelación, el juez debe consultar el título en el sistema en que se emitió (arts. 47 y 54 LGTOC). Para eso:
+
+1. Quien demanda (tenedor o procurador) pide un código con `crearConsultaJudicial`, con `idempotencia` y, si quiere, el juzgado y el número de expediente. Se necesita el alcance `titulos:consulta-judicial` y que el título esté emitido.
+2. El código (`TJ-XXXX-XXXX-XXXX-XXXX-XXXX`) y su `url` van en la demanda. Titula guarda sólo su huella: si se pierde, pide otro.
+3. El juzgado abre la `url` sin cuenta: ve estado, saldo, firmas, endosos, pagos, tenedor e integridad, y descarga el PDF y el expediente.
+4. Cada consulta queda registrada; las partes la ven con `listarConsultasJudiciales`. Quien habilitó el código lo revoca con `revocarConsultaJudicial`. Vence a los 365 días por omisión (máximo 730).
+
+## 8. Probar en el sandbox
+
+- **e.firmas de prueba** (contraseña pública `clave-prueba`). Sólo valen en el sandbox:
+  - `efirma-deudora-moral`: Juana Pérez López (RFC PELJ800101AB1, CURP PELJ800101MDFRPN09) como representante de Deudora de Ejemplo, S.A. de C.V. (RFC DEJ180505XY2);
+  - `efirma-aval-fisica`: la misma persona, como persona física.
+
+  Pídelas a Titula.
+- **Anclaje.** `cerrarLoteSandbox` cierra un lote de anclaje en el momento, para probar las pruebas de inclusión sin esperar.
+
+## 9. Antes de pasar a producción
+
+- [ ] La llave del usuario de servicio está en tu gestor de secretos, y ningún log imprime tokens, llaves ni la `url` de firma.
+- [ ] Cada operación que crea o mueve un título usa una `Idempotency-Key` derivada de tu registro y estable entre reintentos.
+- [ ] Ningún monto viaja como número.
+- [ ] Tu destino de avisos valida la firma sobre los bytes, deduplica por id, vuelve a leer el título y tolera repeticiones y desorden.
+- [ ] Tienes un respaldo por si se pierde un aviso: una relectura periódica de los títulos en firma, o `listarAvisos`.
+- [ ] Tu flujo crea el título el mismo día en que el suscriptor firma.
+- [ ] Los orígenes de `url_retorno` que usas están registrados.
+- [ ] Manejas 401 (token nuevo), 403 (falta un alcance), 409 (conflicto de idempotencia o de estado), 422 (validación) y 5xx (reintento).
+
+## Referencias
+
+- `spec/openapi.yaml`: operaciones, cuerpos y respuestas.
+- `spec/eventos.md`: catálogo de eventos y reglas de la cadena.
+- `spec/firma.md`: protocolo de firma en el navegador.
+- `spec/decisiones.md`: las decisiones de arquitectura (ADR) y su porqué.
+- `clientes/js/LEEME.md`: el cliente oficial en JavaScript.
