@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "titula-verificar"
+version = "0.1.0"
+description = "Verifica un expediente de Titula sin depender de Titula: cadena de eventos, pruebas de inclusión y sellos de tiempo."
+readme = "LEEME.md"
+license = "Apache-2.0"
+requires-python = ">=3.11"
+dependencies = [
+  "rfc8785>=0.1.4",
+  "asn1crypto>=1.5",
+  "pyhanko>=0.25",
+]
+
+[project.scripts]
+titula-verificar = "titula_verificar.__main__:main"

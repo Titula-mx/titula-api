@@ -18,6 +18,7 @@ Este repositorio es el contrato público de la API: la especificación, la guía
 | `spec/decisiones.md` | Las decisiones de diseño que la especificación cita (ADR). |
 | `clientes/GUIA.md` | Guía para desarrolladores: autenticación, reglas, ciclo de vida del pagaré, avisos y paso a producción. |
 | `clientes/js/` | Cliente oficial en JavaScript: un solo archivo sin dependencias, para Node, Deno, Cloudflare Workers y navegadores. |
+| `verificador/` | `titula-verificar`: comprueba un expediente sin depender de Titula (cadena de eventos, pruebas de inclusión, sellos de tiempo y PDF vigente). Usa el mismo código que el registro. |
 
 ## Cómo empezar
 
@@ -35,6 +36,6 @@ Este repositorio es el contrato público de la API: la especificación, la guía
 
 ## Licencias
 
-- **Código** (`clientes/js/titula.mjs`, `herramientas/`, `.github/`): Apache 2.0, archivo `LICENSE`.
+- **Código** (`clientes/js/titula.mjs`, `herramientas/`, `verificador/`, `.github/`): Apache 2.0, archivo `LICENSE`.
 - **Especificación y documentación** (`spec/`, la guía, los `LEEME` y este README): CC BY 4.0, archivo `LICENSE-especificacion`. Puedes usarlas, copiarlas y construir sobre ellas citando a Titula.
 - Ninguna licencia otorga derechos sobre la marca «Titula».

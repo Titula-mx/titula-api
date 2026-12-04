@@ -449,7 +449,7 @@ paths:
       summary: Prueba de que el evento está en un lote anclado
       description: |
         Con esta respuesta un tercero comprueba, sin consultar a Titula, que el evento existía a más tardar en la
-        fecha del anclaje (eventos.md §4.6; `herramientas/verificar_prueba.py`).
+        fecha del anclaje (eventos.md §4.6; verificador abierto `titula-verificar`).
       security:
         - oauth2: [titulos:leer]
       responses:

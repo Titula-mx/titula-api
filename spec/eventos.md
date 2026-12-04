@@ -120,7 +120,7 @@ Responde 409 mientras el evento no esté en un lote con al menos un anclaje.
    - el `.ots` se verifica con cualquier cliente de OpenTimestamps y un nodo de Bitcoin.
 6. La fecha probada es la del sello o la del bloque. El evento existía a más tardar en esa fecha.
 
-`herramientas/verificar_prueba.py` hace los pasos 1 a 5 sin conectarse a Titula, salvo el `.ots`, que se revisa con el cliente de OpenTimestamps. El expediente de cada título incluye las pruebas de sus eventos anclados.
+El verificador abierto `titula-verificar` (carpeta `verificador/` del repositorio público, ADR-034) hace los pasos 1 a 5 sobre un expediente completo sin conectarse a Titula, salvo el `.ots`, que se revisa con el cliente de OpenTimestamps; también recalcula la cadena de eventos y comprueba la huella del PDF vigente. El expediente de cada título incluye las pruebas de sus eventos anclados.
 
 ## 5. Lo que el verificador público muestra por folio
 
