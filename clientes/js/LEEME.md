@@ -20,7 +20,7 @@ import { secrets } from "base44:runtime";
 import { crearCliente } from "./titula.mjs";
 
 const titula = crearCliente({
-  api: "https://titula-api-921216405450.northamerica-south1.run.app",   // origen del sandbox (hoy, Cloud Run)
+  api: "https://sandbox.api.titula.mx",   // origen del sandbox
   llave: secrets.get("TITULA_SANDBOX_LLAVE"),
   zitadel: { dominio: "titula-sandbox-3ze23e.us1.zitadel.cloud", proyectoId: "401955729310774522" },
 });

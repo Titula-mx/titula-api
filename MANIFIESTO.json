@@ -1,6 +1,6 @@
 {
   "formato": "titula.paquete-publico/1",
-  "commit_titula_core": "b8696570bf32421589a288ac802de0918983d4fc",
+  "commit_titula_core": "a062f4285db2cef52758eca22739d14660d74eeb",
   "version_api": "0.1.0",
   "archivos": {
     ".github/workflows/comprobar.yml": {
@@ -24,12 +24,12 @@
       "bytes": 3136
     },
     "clientes/GUIA.md": {
-      "sha256": "81bef56404865256fd3ddfa05706ebdaabb851592482d43e1330b4ccfcc1073b",
-      "bytes": 12021
+      "sha256": "3125f7a127cb5fe107bded5abb974f93dec8d1af91cc2dca8b60ff29d5753f68",
+      "bytes": 12025
     },
     "clientes/js/LEEME.md": {
-      "sha256": "88cd4f7a08cc8c0778c50e112a4cbedd9cac140af0da82d1eefebbdfaa54589c",
-      "bytes": 4813
+      "sha256": "d86759be44d3b9ca4a729651104f37c75057d18aad50fc8580a8415986fcaf8f",
+      "bytes": 4766
     },
     "clientes/js/titula.mjs": {
       "sha256": "d03ff10bfb03918262943c74c80ecc78c48dd251fccc091b9832b03384076392",

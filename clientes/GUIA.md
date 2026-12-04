@@ -21,7 +21,7 @@ Hoy el alta la hace el equipo de Titula. Todavía no hay consola de autoservicio
 
 | Ambiente | API | Zitadel |
 |---|---|---|
-| Sandbox | `https://sandbox.api.titula.mx` (ADR-024). Mientras se da de alta el DNS: `https://titula-api-921216405450.northamerica-south1.run.app` | `titula-sandbox-3ze23e.us1.zitadel.cloud`, proyecto `401955729310774522` (`herramientas/zitadel-sandbox.json`) |
+| Sandbox | `https://sandbox.api.titula.mx` (ADR-024). La dirección anterior de Cloud Run sigue respondiendo mientras los integradores cambian a esta. | `titula-sandbox-3ze23e.us1.zitadel.cloud`, proyecto `401955729310774522` (`herramientas/zitadel-sandbox.json`) |
 | Producción | `https://api.titula.mx` | `https://auth.titula.mx` (aún no disponible) |
 
 ## 2. Cliente oficial o HTTP directo
