@@ -65,4 +65,4 @@ Las personas entran a la consola de Titula con su propia cuenta. Actúan por la 
 Las rutas de verificación pública responden a sitios autorizados desde el navegador del visitante, sin credenciales: el PDF que se verifica va directo a Titula.
 
 ## ADR-034 · Este repositorio
-Este repositorio se genera desde el repositorio interno de Titula y no se edita a mano. `MANIFIESTO.json` trae el commit de origen y la huella SHA-256 de cada archivo, y una comprobación automática falla si algo no coincide. Mientras la API sea 0.x puede cambiar sin aviso.
+Este repositorio se genera desde el repositorio interno de Titula y no se edita a mano. `MANIFIESTO.json` trae el commit de origen y la huella SHA-256 de cada archivo, y una comprobación automática falla si algo no coincide. Mientras la API sea 0.x puede cambiar sin aviso. El código se publica con licencia Apache 2.0 y la especificación y la documentación con CC BY 4.0.

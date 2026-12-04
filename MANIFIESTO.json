@@ -1,15 +1,27 @@
 {
   "formato": "titula.paquete-publico/1",
-  "commit_titula_core": "871204a48a346a510c468fdde626a27a34f97df1",
+  "commit_titula_core": "25cc83147cbf2be4c6e50a437944fcd3fc34b0b5",
   "version_api": "0.1.0",
   "archivos": {
     ".github/workflows/comprobar.yml": {
       "sha256": "fb61ad127c3605be2925f040be476aef1f12ab2410ec213a9e5a299fb59b8f03",
       "bytes": 1384
     },
+    "LICENSE": {
+      "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+      "bytes": 11357
+    },
+    "LICENSE-especificacion": {
+      "sha256": "61cbaeb6bd61d7f5c3b2fed7d036f231155ace0982e1b0a8557bfa0003089a7f",
+      "bytes": 17616
+    },
+    "NOTICE": {
+      "sha256": "60cd08221088aa1ca2f4c14207d92f7657d14f50b96e417688c9cef8952eb468",
+      "bytes": 308
+    },
     "README.md": {
-      "sha256": "985dba0a9b4ae01f2c51f1444f242db858868255a37c041b1fac836d1bdbf746",
-      "bytes": 2539
+      "sha256": "9832e90de049b0e1cf2bf93fe6303f4f600572bb6b4fd8750de618fcd1a2fa3b",
+      "bytes": 2918
     },
     "clientes/GUIA.md": {
       "sha256": "81bef56404865256fd3ddfa05706ebdaabb851592482d43e1330b4ccfcc1073b",
@@ -32,8 +44,8 @@
       "bytes": 1231
     },
     "spec/decisiones.md": {
-      "sha256": "6ba8cf182174d30a917614a8b17d72c11ad5f8e669b17d98d5802800a7e71ddc",
-      "bytes": 5628
+      "sha256": "e034c04dbea70c05d41441c7e12038fac56579c0ba2d936dc24dc70e632a1b3b",
+      "bytes": 5730
     },
     "spec/ejemplos/eventos-ejemplo.json": {
       "sha256": "fd429180f69a1e438b288f8782102cf7e42c5da21295103057ece471407229d1",
