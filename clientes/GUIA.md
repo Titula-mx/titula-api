@@ -60,7 +60,7 @@ Errores: sin token o con token inválido, 401; sin el alcance, 403. Un 401 no pr
 - **Fechas en ISO 8601** y campos en español, tal como los nombra la especificación.
 - **Errores en RFC 9457** (`application/problem+json`): `type`, `title`, `status`, `detail`, y `errores[]` con `campo` y `mensaje` cuando el cuerpo no pasa la validación (422).
 - **Reintentos.** Reintenta sólo lecturas y operaciones con idempotencia, ante falla de red, 429, 502, 503 o 504, con espera creciente. Respeta `Retry-After`.
-- **Paginación.** `listarTitulos` acepta `estado`, `referencia_externa`, `serie`, `cursor` y `limite` (1 a 200, 50 por omisión).
+- **Paginación.** `listarTitulos` acepta `relacion`, `estado`, `referencia_externa`, `serie`, `cursor` y `limite` (1 a 200, 50 por omisión). Con `relacion=recibidos` lista los títulos que recibiste por endoso y todavía puedes consultar (ADR-035); un cursor sólo vale con la `relacion` con que se obtuvo.
 
 ## 5. Ciclo de vida de un pagaré
 
