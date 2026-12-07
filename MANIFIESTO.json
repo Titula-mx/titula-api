@@ -1,6 +1,6 @@
 {
   "formato": "titula.paquete-publico/1",
-  "commit_titula_core": "eb89f031076798da53943d7616cbacd40de1a972",
+  "commit_titula_core": "212bd2499d2e2e02d03083dc91f05b3fcd048628",
   "version_api": "0.1.0",
   "archivos": {
     ".github/workflows/comprobar.yml": {
@@ -40,12 +40,12 @@
       "bytes": 3692
     },
     "herramientas/zitadel-sandbox.json": {
-      "sha256": "e5c97b9ceefb98252a02a18dc638e4874fe09e0a7f0abcc60cfe7a74a5225dc7",
-      "bytes": 1231
+      "sha256": "50207927b42d6ea8d3706c2f6364c11eb0c16cc12ca0b89b3628e8b3ec8874d0",
+      "bytes": 2123
     },
     "spec/decisiones.md": {
-      "sha256": "52650f967dbdde321c7976a2d128bb3bfff7bed025bbc14445ce7e69c3e24a4b",
-      "bytes": 6051
+      "sha256": "8898ab155860f442a70261cf0d96458295d584fd1a3634c8f24c31c2729d23d5",
+      "bytes": 6535
     },
     "spec/ejemplos/eventos-ejemplo.json": {
       "sha256": "fd429180f69a1e438b288f8782102cf7e42c5da21295103057ece471407229d1",
@@ -68,8 +68,8 @@
       "bytes": 2156
     },
     "spec/openapi.yaml": {
-      "sha256": "6c5d40ceb96d41ccb23cdb1570d72e75073a39c98a147d1a45158ef8c0ca216e",
-      "bytes": 53043
+      "sha256": "09928fbf29d6910d159e9d1a2b83186dc9686e9516fda527e9a93b69b3ecb8c0",
+      "bytes": 54062
     },
     "spec/schemas/evento.schema.json": {
       "sha256": "15e800c9c80172da9deba14d869fae94cb162d3ce760adacbd29a8a5716f97dc",

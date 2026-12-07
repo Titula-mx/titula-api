@@ -35,6 +35,29 @@
       "retornos": [
         "https://fex-factoring.com"
       ]
+    },
+    {
+      "organizacion_id": "401955600059167994",
+      "nombre": "org-titula-sandbox",
+      "_nota": "Organización Titula del Zitadel del sandbox: las personas de esa organización entran a la consola con este emisor ficticio. Sólo datos de prueba.",
+      "emisor": {
+        "id": "em_01M98KQG00WWBTCBNW63YHWKM4",
+        "rfc": "OPC260101AB1",
+        "nombre": "Organización de Prueba de la Consola, S.A. de C.V."
+      },
+      "alcances": [
+        "titulos:cancelar",
+        "titulos:consulta-judicial",
+        "titulos:emitir",
+        "titulos:endosar",
+        "titulos:leer",
+        "titulos:pagos",
+        "webhooks:administrar"
+      ]
     }
-  ]
+  ],
+  "consola": {
+    "cliente_id": "402927754330344021",
+    "_nota": "Aplicación «consola» (User Agent, PKCE, sin secreto) de la consola en Base44 (ADR-032 y 036). amr_fuertes y reciente_s por omisión: mfa y 600 s."
+  }
 }
