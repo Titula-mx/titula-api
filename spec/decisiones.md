@@ -69,3 +69,6 @@ Este repositorio se genera desde el repositorio interno de Titula y no se edita 
 
 ## ADR-035 · Listar títulos recibidos
 `GET /v1/titulos?relacion=recibidos` lista los títulos que el cliente del token recibió por endoso (en propiedad, procuración o garantía) y que todavía puede consultar, en el orden en que los recibió por primera vez. Sin `relacion`, la lista es la de los títulos emitidos.
+
+## ADR-036 · Autenticación reciente con el ID token
+Zitadel pone `auth_time` y `amr` sólo en el ID token. En las operaciones marcadas `x-autenticacion-reciente`, la consola manda además su ID token en `Titula-Token-Identidad`. Titula lo acepta sólo si es de la aplicación consola, de la misma persona y del mismo inicio de sesión que el token de acceso (`at_hash`), y de ahí lee cuándo y con qué método entró la persona. No se guarda. Los clientes de sistema no cambian.

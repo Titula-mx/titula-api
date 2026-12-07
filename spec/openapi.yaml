@@ -232,6 +232,7 @@ paths:
       security:
         - oauth2: [titulos:emitir]
       parameters:
+        - $ref: '#/components/parameters/TokenIdentidad'
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
         required: true
@@ -392,6 +393,7 @@ paths:
       security:
         - oauth2: [titulos:cancelar]
       parameters:
+        - $ref: '#/components/parameters/TokenIdentidad'
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
         required: true
@@ -719,6 +721,8 @@ paths:
         niega a conectarse a direcciones privadas o internas aunque el nombre resuelva a ellas.
       security:
         - oauth2: [webhooks:administrar]
+      parameters:
+        - $ref: '#/components/parameters/TokenIdentidad'
       requestBody:
         required: true
         content:
@@ -780,6 +784,8 @@ paths:
       summary: Eliminar un destino de avisos
       security:
         - oauth2: [webhooks:administrar]
+      parameters:
+        - $ref: '#/components/parameters/TokenIdentidad'
       responses:
         '204':
           description: Eliminado.
@@ -847,7 +853,8 @@ components:
         El token se resuelve al cliente de la organización de la persona y valen sólo los roles otorgados en esa
         organización. Las operaciones marcadas `x-autenticacion-reciente` exigen, a una persona, haber entrado con
         un factor fuerte hace poco; si no, 401 con `error="insufficient_user_authentication"` y `max_age`
-        (RFC 9470). Los clientes de sistema no cambian.
+        (RFC 9470). Como Zitadel pone `auth_time` y `amr` sólo en el ID token, la consola lo manda en
+        `Titula-Token-Identidad` en esas operaciones (ADR-036). Los clientes de sistema no cambian.
       flows:
         authorizationCode:
           authorizationUrl: https://auth.titula.mx/oauth/v2/authorize
@@ -870,6 +877,16 @@ components:
       in: path
       required: true
       schema: { type: string, pattern: '^TT-[0-9A-HJKMNP-TV-Z]{26}$' }
+    TokenIdentidad:
+      name: Titula-Token-Identidad
+      in: header
+      required: false
+      description: |
+        Sólo para personas (ADR-032) y sólo en operaciones `x-autenticacion-reciente` (ADR-036): el ID token de
+        OpenID Connect que la consola recibió junto con su token de acceso. Titula comprueba su firma, que sea
+        de la aplicación consola, de la misma persona y del mismo inicio de sesión que el token de acceso
+        (`at_hash`), y lee de él `auth_time` y `amr`. No se guarda ni se registra. Los sistemas no lo mandan.
+      schema: { type: string, maxLength: 8192 }
     IdempotencyKey:
       name: Idempotency-Key
       in: header
