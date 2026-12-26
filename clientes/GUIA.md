@@ -15,14 +15,14 @@ Titula te da de alta como **cliente de API**. Esa alta incluye:
 | Alcances permitidos | Qué puedes hacer (tabla de la sección 3). |
 | Orígenes de retorno | Las direcciones `https://nombre[:puerto]` a las que puede regresar el firmante (`url_retorno`, ADR-021). |
 
-Hoy el alta la hace el equipo de Titula. Todavía no hay consola de autoservicio.
+Hoy el alta del cliente de API la hace el equipo de Titula.
 
 **Ambientes**
 
 | Ambiente | API | Zitadel |
 |---|---|---|
 | Sandbox | `https://sandbox.api.titula.mx` (ADR-024). La dirección anterior de Cloud Run sigue respondiendo mientras los integradores cambian a esta. | `titula-sandbox-3ze23e.us1.zitadel.cloud`, proyecto `401955729310774522` (`herramientas/zitadel-sandbox.json`) |
-| Producción | `https://api.titula.mx` | `https://auth.titula.mx` (aún no disponible) |
+| Producción | `https://api.titula.mx` (aún no disponible) | `https://auth.titula.mx` |
 
 ## 2. Cliente oficial o HTTP directo
 
@@ -39,16 +39,23 @@ Hoy el alta la hace el equipo de Titula. Todavía no hay consola de autoservicio
 
 Errores: sin token o con token inválido, 401; sin el alcance, 403. Un 401 no procesó nada: pide un token nuevo y reintenta una vez.
 
-| Alcance | Operaciones |
-|---|---|
-| `titulos:leer` | listarPlantillas, listarTitulos, obtenerTitulo, listarEventos, obtenerPruebaInclusion, descargarDocumento, descargarExpediente, listarConsultasJudiciales, cerrarLoteSandbox |
-| `titulos:emitir` | crearTitulo, crearSesionFirma, anularTitulo, agregarAval |
-| `titulos:endosar` | endosarTitulo |
-| `titulos:pagos` | registrarPago |
-| `titulos:cancelar` | cancelarTitulo |
-| `titulos:consulta-judicial` | crearConsultaJudicial, revocarConsultaJudicial (ADR-027) |
-| `webhooks:administrar` | registrarWebhook, listarWebhooks, eliminarWebhook, listarAvisos |
-| (pública) | verificarFolio, verificarArchivo, consultarTituloJudicial |
+| Alcance | Con la llave de tu sistema | Sólo una persona, con su cuenta |
+|---|---|---|
+| `titulos:leer` | listarPlantillas, obtenerTextoPlantilla, listarPlantillasCliente, obtenerPlantillaCliente, listarTitulos, resumenCartera, obtenerTitulo, listarEventos, obtenerPruebaInclusion, descargarDocumento, descargarConstanciaCierre, descargarExpediente, obtenerAdeudo, descargarPaqueteDemanda, listarConsultasJudiciales, listarConsultasJudicialesDeLaOrganizacion, listarOperacionesDelTitulo, listarOperaciones, resumenOperaciones, listarLotes, cerrarLoteSandbox, obtenerPoliticas, obtenerPlan, obtenerMarca, descargarLogoMarca | |
+| `titulos:emitir` | crearTitulo, crearSesionFirma, anularTitulo, agregarAval, subirDocumento, leerConstancia, obtenerLectura, leerPoder, listarLecturasPoder, obtenerLecturaPoder, confirmarLecturaPoder, crearSolicitudDatos, obtenerSolicitudDatos | |
+| `titulos:endosar` | endosarTitulo, crearSesionFirma | |
+| `titulos:pagos` | registrarPago | |
+| `titulos:cancelar` | cancelarTitulo, subirDocumento | revisarCancelacion, por pago total o acuerdo (ADR-070) |
+| `titulos:revision-juridica` | | revisarCancelacion, por resolución judicial (ADR-039) |
+| `titulos:consulta-judicial` | crearConsultaJudicial, revocarConsultaJudicial (ADR-027) | |
+| `webhooks:administrar` | registrarWebhook, listarWebhooks, eliminarWebhook, cambiarSecretoWebhook, reactivarWebhook, listarAvisos; en el sandbox, prepararReceptorAvisos y listarAvisosRecibidos | |
+| `organizacion:administrar` | obtenerConsumo, obtenerDetalleConsumo, listarPlanes, listarCompras | listarPersonas, invitarPersona, cambiarRolesPersona, quitarAccesoPersona, restablecerAccesoPersona, cambiarDobleAprobacion, cambiarVerificarIdentidad, ponerTopeGasto, comprar, crearMarca, crearPlantillaCliente, aceptarPlantillaCliente, retirarPlantillaCliente |
+| (sin alcance) | | obtenerMiAcceso, quitarFormaDeAcceso, cerrarMisOtrasSesiones |
+| (pública) | verificarFolio, verificarArchivo, consultarTituloJudicial, obtenerOferta; en el sandbox, recibirAvisoPrueba | |
+
+**Todo lo que hace la consola pasa por esta API.** Lo de la tercera columna también, pero sólo con la cuenta de una persona: son decisiones que alguien tiene que firmar con su nombre (quién entra, qué texto se usa, cuánto se gasta, quién aprueba). Con la llave de un sistema responden 403 `Sólo personas`. En la especificación llevan `x-solo-persona: true` (ADR-113).
+
+Además, dos grupos que no usa quien integra: los pasos de la contratación en línea y de la recuperación de acceso, que se autorizan con el secreto de la liga (crearContratacion, obtenerContratacion, cambiarPlanContratacion, ponerEmpresaContratacion, cambiarCorreoContratacion, verificarIdentidadContratacion, pagarContratacion, pedirAyudaConMiAcceso, obtenerRecuperacion, verificarIdentidadRecuperacion, terminarRecuperacion, detenerRecuperacion), y los oficios de juzgado, que atiende el equipo de Titula (listarOficiosJudiciales, registrarOficioJudicial, obtenerTituloParaOficio, descargarOficioJudicial, verPaginaOficioJudicial, resolverOficioJudicial).
 
 ## 4. Reglas que la API exige siempre
 
@@ -71,9 +78,13 @@ crearTitulo ─► borrador ──firmas completas──► vigente ──► pa
                  └──anularTitulo o expira_en──► anulado
 ```
 
-1. **Elegir plantilla.** `listarPlantillas`. En el sandbox, `pl_pagare_simple`.
-2. **Crear el título.** `crearTitulo` con `plantilla_id`, `importe`, `beneficiario`, `suscriptores`, `vencimiento` y `lugar_pago`. Opcionales: `avalistas`, `intereses`, `serie`, `domiciliatario`, `lugar_suscripcion`, `expira_en` (máximo 30 días), `referencia_externa` (tu id, hasta 128 caracteres) y `metadatos`.
-   - Una persona moral firma por medio de su representante, con su poder.
+1. **Elegir plantilla.** `listarPlantillas`. En el sandbox, `pl_pagare_simple`. Para leer su texto antes de elegirla, `obtenerTextoPlantilla` (los datos del título van en corchetes; `hash_texto` es la misma huella que queda en cada título).
+2. **Crear el título.** `crearTitulo` con `plantilla_id`, `importe`, `beneficiario`, `suscriptores`, `vencimiento` y `lugar_pago`. Opcionales: `avalistas`, `intereses`, `serie`, `domiciliatario`, `lugar_suscripcion`, `expira_en` (máximo 30 días), `referencia_externa` (tu id, hasta 128 caracteres) y `metadatos`. Estos dos no son parte del pagaré: no van en su PDF, sus eventos ni su expediente, y sólo se te devuelven a ti (ADR-086). No los busques en el aviso `titulo.creado`: lee el título; vienen junto a `titulo`, no dentro.
+   - Una persona moral firma por medio de su representante, con su poder. Sube antes el instrumento del poder con `subirDocumento` (`tipo: poder`, PDF en base64) y cita su huella en `representante.poder.hash_documento`; opcionalmente, `poder.revision` con quién del emisor revisó las facultades y cuándo (ADR-038). Producción lo exige; el sandbox lo exigirá pronto.
+   - **Datos sin errores de dedo (ADR-057).** Antes de crear el título, `leerConstancia` con la Constancia de Situación Fiscal (`tipo: csf`) o la constancia de la CURP (`tipo: constancia_curp`), en PDF original y base64: devuelve `persona` lista para el título y `advertencias` (constancia vieja, estatus en el padrón, dígito verificador). Usa esa persona tal cual (a la moral le puedes abreviar el régimen de capital) y cítala en `procedencias`: `[{"persona": "/suscriptores/0/persona", "lectura": "lc_…"}]`. Si no coincide en tipo, RFC, CURP o nombre, responde 422. Si tus datos vienen de tu propio expediente, decláralo: `{"persona": "/beneficiario", "expediente": {"documento": "csf", "hash": {…}, "referencia": "tu id"}}`. Las procedencias quedan en el evento `titulo.creado`. Para que la persona entregue ella misma su constancia, `crearSolicitudDatos` te da una liga para mandarle; cuando `obtenerSolicitudDatos` diga `entregada`, cita su `lectura` igual (ADR-058).
+   - **Si firma una empresa: las facultades de quien firma (ADR-112).** Sube la escritura y su boleta de inscripción con `subirDocumento` (`tipo: poder`), juntas o en dos PDF, y pide `leerPoder` con las huellas, la empresa, el representante y su `calidad`. Contesta punto por punto, con su página: si puede suscribir títulos de crédito, si firma por sí mismo, si tiene límite y si está inscrito. Alguien de tu organización lo revisa y tu sistema lo manda con `confirmarLecturaPoder` y su nombre. Cita después la lectura en `representaciones`: `[{"firmante": "/suscriptores/0", "lectura": "…"}]`. El expediente lleva entonces una constancia de representación. Titula no califica las facultades. Vale 30 días y sirve para varios títulos: `listarLecturasPoder` te dice cuáles tienes de esa empresa. En un aval o un endoso posterior, cítala en `representacion`; en el endoso di también quién firma, en `representante` (ADR-114). Da a `leerPoder` al menos 120 segundos. Todavía no existe en producción.
+   - **Tu propio texto (ADR-074).** `listarPlantillasCliente` trae las plantillas de tu organización; usa una aceptada como `plantilla_id`. Crearlas y aceptarlas lo hace una persona.
+   - `sustituye`: el folio de un pagaré que éste reemplaza (mismos suscriptores y tenedor). Al emitirse el nuevo, Titula cancela el anterior (ADR-040).
    - Responde con el `folio` (`TT-` y 26 caracteres) y el título en `borrador`.
    - **La fecha de suscripción es el día en que creas el título, en hora de la Ciudad de México, y el suscriptor debe firmar ese mismo día.** Crea el título cuando el firmante esté listo. Si no firmó, deja que expire o anúlalo y crea otro al día siguiente.
 3. **Pedir la firma.** `crearSesionFirma` con `firmante_id` (de `firmas` en el título) y `url_retorno` (su origen debe estar registrado).
@@ -81,15 +92,18 @@ crearTitulo ─► borrador ──firmas completas──► vigente ──► pa
    - Con `verificar_identidad: true`, el firmante verifica su identidad antes de firmar: INE, CURP ante RENAPO, prueba de vida y comparación facial (ADR-019). Para eso, la persona física que firma debe tener CURP en el título.
      Titula deja una **constancia de verificación de identidad** (PDF/A-3b, con su constancia NOM-151) que dice qué se verificó, con qué resultado y para qué firma. Va en el expediente (ADR-025).
    - `enviar_por: correo|sms` y `modo: insertado` aún no están disponibles: responden 422.
-4. **El firmante firma en la página de Titula** con su e.firma. La llave y la contraseña se usan sólo en su navegador: tu sistema y la API nunca las reciben (ADR-008, ADR-012). Al terminar, la página muestra «Regresar» hacia tu `url_retorno`, sin parámetros.
+4. **El firmante firma en la página de Titula** con su e.firma. El suscriptor declara ahí que suscribe en el lugar que dice el título (ADR-042). La llave y la contraseña se usan sólo en su navegador: tu sistema y la API nunca las reciben (ADR-008, ADR-012). Al terminar, la página muestra «Regresar» hacia tu `url_retorno`, sin parámetros.
 5. **Confirmar el resultado** por avisos (sección 6) o con `obtenerTitulo`, nunca por la URL de regreso. Con todas las firmas, Titula registra la constancia NOM-151 y `titulo.emitido`: el título queda `vigente`, con el beneficiario como tenedor.
 6. **Circular y cobrar.**
    - `agregarAval`: avales posteriores.
-   - `endosarTitulo`: endosos en propiedad, en procuración o en garantía. Cada uno se firma como una constancia aparte.
+   - `endosarTitulo`: endosos en propiedad, en procuración o en garantía. Se firman dentro del PDF del título (ADR-026).
+   - `listarOperaciones` y `listarOperacionesDelTitulo`: los avales y endosos que iniciaste y esperan firma, para volver a pedir su liga (ADR-041).
    - `registrarPago`: pagos parciales o totales, validados contra el CEP. Con saldo cero, el título queda `pagado`.
-   - `cancelarTitulo`: cancelación por el tenedor.
+   - `obtenerAdeudo`: lo que se debe a una fecha, con intereses y moratorios. `descargarPaqueteDemanda`: el pagaré, el expediente, la ficha y la liquidación, para el abogado.
+   - `cancelarTitulo`: cancelación por el tenedor. Por acuerdo de las partes, con el convenio en `soporte` (subido con `subirDocumento`). Por resolución judicial, con `organo` y la resolución en `soporte`: queda como solicitud (202) hasta que otra persona con revisión jurídica la apruebe; mientras, el título no admite endosos (ADR-039). Con la doble aprobación de la organización activa (lo está por omisión), lo mismo pasa por pago total y por acuerdo: otra persona con `titulos:cancelar` la aprueba. Tu integración cancela por pago total sin esperar si todos los pagos del título los registraste por SPEI con su CEP (ADR-070).
 7. **Evidencia.**
-   - `descargarDocumento`: el PDF firmado (PAdES B-LTA).
+   - `descargarDocumento`: el PDF firmado (PAdES B-LTA). De un título cancelado, el mismo PDF con el sello de cierre encima (ADR-091).
+   - `descargarConstanciaCierre`: de un título cancelado, con qué se cerró y sus huellas. Todavía no existe en producción.
    - `listarEventos`: la cadena de eventos, que se puede recalcular con JCS y SHA-256.
    - `obtenerPruebaInclusion`: la prueba de Merkle de un evento.
    - `descargarExpediente`: un ZIP con todo lo anterior, las constancias de verificación de identidad, la validación y las raíces de confianza, para verificar sin Titula. Titula lo arma en cada descarga, así que su huella cambia. Compara el PDF, no el ZIP.
@@ -106,6 +120,10 @@ crearTitulo ─► borrador ──firmas completas──► vigente ──► pa
    - ordena por `evento.secuencia` y vuelve a leer el título con `obtenerTitulo` antes de cambiar nada en tu sistema;
    - responde 2xx en menos de 10 segundos, y sólo después de guardar el aviso.
 4. Si fallas, Titula reintenta con espera creciente durante 4 días (ADR-017). Si algo se perdió, recupéralo con `listarAvisos`.
+5. Si en 72 horas tu destino no acepta ningún aviso, Titula lo **pausa** y guarda los avisos. `listarWebhooks` te dice el `estado` de cada destino. Cuando lo arregles, llama a `reactivarWebhook` y salen todos, en orden.
+6. Para **cambiar el secreto** sin perder avisos, llama a `cambiarSecretoWebhook`. Durante 24 horas cada aviso trae dos firmas `v1` y basta con que una coincida; `verificarAviso` ya revisa las dos. Si se filtró, manda `conservar_anterior_horas: 0`.
+
+7. **Consumo (ADR-113).** Con los tipos `consumo.cerca` y `consumo.alcanzado` te avisamos al 80 % y al 100 % de los pagarés de tu plan y de tu tope de gasto. No son de un título: `evento` trae `datos` (mes, concepto, usado, límite), sin `folio` ni `secuencia`. Quienes administran reciben además un correo.
 
 Titula no entrega avisos a direcciones internas ni sigue redirecciones.
 
@@ -123,9 +141,15 @@ En un juicio ejecutivo o en una oposición a la cancelación, el juez debe consu
 1. Quien demanda (tenedor o procurador) pide un código con `crearConsultaJudicial`, con `idempotencia` y, si quiere, el juzgado y el número de expediente. Se necesita el alcance `titulos:consulta-judicial` y que el título esté emitido.
 2. El código (`TJ-XXXX-XXXX-XXXX-XXXX-XXXX`) y su `url` van en la demanda. Titula guarda sólo su huella: si se pierde, pide otro.
 3. El juzgado abre la `url` sin cuenta: ve estado, saldo, firmas, endosos, pagos, tenedor e integridad, y descarga el PDF y el expediente.
-4. Cada consulta queda registrada; las partes la ven con `listarConsultasJudiciales`. Quien habilitó el código lo revoca con `revocarConsultaJudicial`. Vence a los 365 días por omisión (máximo 730).
+4. Cada consulta queda registrada; las partes la ven con `listarConsultasJudiciales`, y la organización ve todos los códigos que habilitó, en todos sus títulos, con `listarConsultasJudicialesDeLaOrganizacion`. Quien habilitó el código lo revoca con `revocarConsultaJudicial`. Vence a los 365 días por omisión (máximo 730).
 
-## 8. Probar en el sandbox
+## 8. Plan, consumo y marca
+
+- `obtenerPlan` y `obtenerConsumo`: qué incluye tu plan, cuánto llevas en el mes, qué se cobra aparte y tu tope. `obtenerDetalleConsumo` lo dice folio por folio, para conciliar tu factura. `listarPlanes` y `listarCompras`: lo que se vende y lo que compraste.
+- Crear títulos por API está incluido desde el plan Profesional. Fuera del plan, o si el título pasaría tu tope de gasto, `crearTitulo` responde 403 con `type` terminado en `plan`: no lo reintentes.
+- `obtenerMarca` y `descargarLogoMarca`: el nombre y el logotipo que ve quien firma.
+
+## 9. Probar en el sandbox
 
 - **e.firmas de prueba** (contraseña pública `clave-prueba`). Sólo valen en el sandbox:
   - `efirma-deudora-moral`: Juana Pérez López (RFC PELJ800101AB1, CURP PELJ800101MDFRPN09) como representante de Deudora de Ejemplo, S.A. de C.V. (RFC DEJ180505XY2);
@@ -133,8 +157,14 @@ En un juicio ejecutivo o en una oposición a la cancelación, el juez debe consu
 
   Pídelas a Titula.
 - **Anclaje.** `cerrarLoteSandbox` cierra un lote de anclaje en el momento, para probar las pruebas de inclusión sin esperar.
+- **Receptor de avisos de prueba (ADR-045).** Si todavía no tienes un servidor que reciba avisos:
+  1. `prepararReceptorAvisos` te da la `url` del receptor de tu organización (siempre la misma).
+  2. Dala de alta con `registrarWebhook` y provoca un evento (por ejemplo, emite un título).
+  3. `listarAvisosRecibidos` muestra lo que llegó en los últimos 7 días y si la firma de cada aviso fue válida con el secreto de tu destino. El secreto no sale de Titula.
 
-## 9. Antes de pasar a producción
+  Acepta hasta 500 avisos por día y sólo existe en el sandbox.
+
+## 10. Antes de pasar a producción
 
 - [ ] La llave del usuario de servicio está en tu gestor de secretos, y ningún log imprime tokens, llaves ni la `url` de firma.
 - [ ] Cada operación que crea o mueve un título usa una `Idempotency-Key` derivada de tu registro y estable entre reintentos.
