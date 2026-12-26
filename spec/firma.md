@@ -13,6 +13,8 @@ El firmante abre la liga de un solo uso (`/firma/{token}`) que entrega `POST /v1
 | 6. El navegador firma SHA-256(datos_a_firmar) con la llave | navegador | nada |
 | 7. `POST /firma/{token}/completar` con `{firma (base64), acepto: true}` | navegador → Titula | valor de la firma |
 | 8. Titula verifica el valor, incrusta la firma con sello de tiempo, valida el PDF y registra `firma.registrada` (`firma_en_dispositivo: true`) | Titula | — |
+| 9. Respuesta: `{folio, estado, firmas_pendientes, hash_pdf_vigente}`. Con `hash_pdf_vigente`, la página dibuja en el navegador la huella visual de la versión que acaba de crear la firma (ADR-049) | Titula → navegador | — |
+| 10. Si la sesión pidió verificar identidad, `GET /firma/{token}/constancia-identidad` entrega la constancia de verificación de esa firma, durante 24 horas (ADR-053) | Titula → navegador | la constancia en PDF |
 
 ## Reglas
 - No existe una ruta del servidor que reciba una llave privada ni una contraseña.
@@ -20,3 +22,17 @@ El firmante abre la liga de un solo uso (`/firma/{token}`) que entrega `POST /v1
 - La preparación queda ligada a la versión del documento. Si cambió antes de completar, la respuesta es 409 y se vuelve a preparar.
 - La liga es de un solo uso. Si dos solicitudes intentan completar a la vez, sólo una se registra.
 - La página prohíbe scripts externos y `eval` (CSP), y carga sus dos scripts con integridad (SRI).
+- La página revisa el .cer en el navegador sólo para avisar (titular, RFC o CURP, vigencia). La comprobación que vale es la del servidor en el paso 4.
+
+## Continuar en una computadora (ADR-048)
+| Paso | Dónde | Qué viaja |
+|---|---|---|
+| 1. La computadora abre `/continuar` y crea un par RSA-OAEP en la pestaña | navegador de la computadora | nada |
+| 2. `POST /continuar` con la llave pública | computadora → Titula | llave pública |
+| 3. Respuesta: `{id, codigo (8 dígitos), secreto, expira_en}`; la computadora muestra el código | Titula → computadora | — |
+| 4. En el celular, `POST /firma/{token}/continuar` con `{codigo}` | celular → Titula | el código |
+| 5. Titula cifra la liga con la llave pública y guarda sólo el cifrado | Titula | — |
+| 6. `POST /continuar/{id}` con `{secreto}` devuelve una vez `{estado: "confirmada", cifrado}` | Titula → computadora | la liga cifrada |
+| 7. La pestaña descifra la liga y la abre | navegador de la computadora | nada |
+
+- Titula no guarda la liga en claro. El código vence a los 10 minutos y sirve una vez; el cifrado se borra al recogerlo.

@@ -72,3 +72,204 @@ Este repositorio se genera desde el repositorio interno de Titula y no se edita 
 
 ## ADR-036 · Autenticación reciente con el ID token
 Zitadel pone `auth_time` y `amr` sólo en el ID token. En las operaciones marcadas `x-autenticacion-reciente`, la consola manda además su ID token en `Titula-Token-Identidad`. Titula lo acepta sólo si es de la aplicación consola, de la misma persona y del mismo inicio de sesión que el token de acceso (`at_hash`), y de ahí lee cuándo y con qué método entró la persona. No se guarda. Los clientes de sistema no cambian.
+
+## ADR-037 · El nombre del título y el del certificado
+Al firmar como suscriptor o aval, el nombre de la persona en el título debe ser el de su e.firma del SAT, además de su RFC y su CURP. La comparación ignora mayúsculas, acentos, puntuación y la forma jurídica final (S.A. de C.V., SOFOM, E.N.R., etc.), porque el SAT escribe el nombre en mayúsculas y sin signos. Si no coincide, la firma se rechaza antes de firmar y el detalle dice los dos nombres. El endosante no se bloquea por el nombre, porque ya está en el título y no lo puede corregir: el nombre de su certificado queda en el evento de la firma.
+
+## ADR-038 · Documentos de soporte y poder del representante
+`POST /v1/documentos` recibe un PDF (poder, comprobante de pago, convenio, resolución judicial, constancia de firmeza u otro) y devuelve su huella. Un título o un acto sólo cita documentos de su propio cliente. Al crear un pagaré, el poder de cada representante cita su documento y puede decir quién lo revisó. La cancelación por acuerdo de las partes exige el convenio. Ninguna plantilla de pagaré usa la firma sin certificado.
+
+## ADR-039 · Cancelación por resolución judicial en dos pasos
+Pedir la cancelación por resolución judicial registra una solicitud con la resolución adjunta y detiene los endosos. Otra persona con el rol de revisión jurídica la aprueba o la rechaza.
+
+## ADR-040 · Sustitución de un pagaré
+Un pagaré nuevo puede declarar que sustituye a otro del mismo emisor, suscriptores y tenedor. Al emitirse el nuevo, Titula cancela el anterior con el motivo «sustitución».
+
+## ADR-041 · Operaciones pendientes de firma
+`GET /v1/titulos/{folio}/operaciones` y `GET /v1/operaciones` listan los avales y endosos que el cliente inició y que esperan firma.
+
+## ADR-042 · Lugar declarado por el suscriptor
+El suscriptor declara al firmar que suscribe en el lugar impreso en el título. Los datos técnicos de la sesión se guardan aparte y el evento sólo lleva su huella.
+
+## ADR-043 · Depósito del registro para la continuidad (propuesta)
+Cada día Titula entrega a un depositario lo nuevo del registro: lotes y eventos sellados, PDF, constancias y documentos de soporte. El contenido va cifrado para el depositario y el manifiesto, sin datos personales, se encadena y se sella. Si Titula deja de operar, un sucesor reconstruye el registro y prueba cada título sin Titula.
+
+## ADR-044 · Revisión diaria de las constancias NOM-151
+Cada día Titula vuelve a validar las constancias nuevas y la más reciente, y avisa si alguna falla o si al certificado del PSC o a su raíz les queda menos de un año.
+
+## ADR-045 · Receptor de avisos de prueba en el sandbox
+En el sandbox, cada organización tiene un receptor https propio de Titula para probar los avisos sin montar un servidor. Se da de alta como cualquier destino; Titula guarda lo que llega y dice si la firma fue válida con el secreto del destino, sin mostrarlo. Hasta 500 avisos por día; se consultan los de los últimos 7 días. En producción no existe.
+
+## ADR-046 · Consola, ola 2
+Lecturas para operar carteras grandes sin cargar todo en el navegador. Primera pieza: `GET /v1/consultas-judiciales` lista los códigos de consulta judicial que habilitó la organización, en todos sus títulos, sin el código (Titula sólo guarda su huella). Segunda: `GET /v1/lotes` muestra los lotes cerrados y si sus anclajes ya se confirmaron. Tercera: `GET /v1/cartera/resumen` agrupa la cartera vigente por quién la tiene (propiedad, garantía, procuración o propia) o, la recibida, por emisor, con saldos exactos; cada grupo se abre con `GET /v1/titulos?grupo=`.
+
+## ADR-047 · Personas y roles desde la consola
+Una persona con el rol `organizacion.administrar` ve a las personas de su organización, las invita y cambia sus roles en Titula desde la consola. Sólo con su propia cuenta: una cuenta de servicio no administra personas. Invitar, cambiar roles y quitar el acceso piden haber entrado hace poco con un factor fuerte. Quitar el acceso sólo quita roles: la cuenta sigue. Nadie se quita a sí mismo la administración y la organización no se queda sin administrador. La revisión jurídica no se da ni se quita desde la consola. Cada cambio queda en una bitácora de solo agregar.
+
+## ADR-048 · Continuar la firma en una computadora
+Si la liga de firma llegó al celular y la e.firma está en una computadora, la computadora abre `/continuar` y muestra un código de 8 dígitos. Para mostrarlo, su navegador crea un par de llaves y manda a Titula sólo la pública. El firmante escribe el código en el celular, Titula cifra la liga con esa llave y la computadora la abre. Titula nunca guarda la liga en claro, el código vence a los 10 minutos y sirve una vez, y la llave privada de la e.firma sigue sin salir del dispositivo donde se firma.
+
+## ADR-049 · Huella visual del título
+Cada documento de un título tiene un dibujo propio, un guilloché, que sale de su huella SHA-256: el mismo documento siempre dibuja lo mismo y un bit distinto dibuja otra cosa. Un título muestra dos: la huella del título, que sale de sus datos (los que el PDF lleva adjuntos), no cambia nunca y se puede recalcular con el puro archivo, y la huella de la versión vigente, que sale del PDF y cambia con cada firma. La verificación pública por folio sólo muestra la segunda, para que la primera no sirva para adivinar los datos de un título. El algoritmo es abierto, usa sólo enteros y tiene vectores de prueba, así que cualquiera puede volver a dibujarlo y comprobar que coincide. La versión 1 no cambia nunca. No es una firma ni un sello: hace visible la huella que ya usan la firma, la constancia NOM-151 y el anclaje.
+
+## ADR-051 · Marca del emisor
+El pagaré, la página de firma y los correos al firmante llevan al frente la marca de quien emite: su logotipo, su nombre comercial y un color de acento. Titula queda como sello de garantía: «Registrado en Titula» al pie del PDF, con el código de verificación y la huella visual, y «Firma protegida por Titula» en la página de firma. El verificador público, el código QR, la huella visual y las constancias son siempre de Titula: un emisor no puede ofrecer un verificador propio. La marca es de la organización, por versiones que no se editan, y Titula revisa que corresponda a la razón social verificada antes de aprobarla. Cada título guarda en `titulo.creado` la versión con que se emitió y la huella de su logotipo; si el emisor cambia su marca, los títulos ya creados no cambian. El logotipo es sólo PNG, sin metadatos. La página de firma y el sandbox ya la usan; en producción, el PDF la llevará cuando se apruebe la composición.
+
+## ADR-052 · Firma de ejemplo del sandbox
+En el sandbox, `titula.mx` puede enseñar la firma completa sin cuenta: `/demo` crea un pagaré de ejemplo con datos ficticios y lleva a su liga de firma. Ahí se verifica la identidad (con el simulador del sandbox), se recibe el certificado de la sesión, se firma y se termina en el verificador, con la constancia NOM-151 del documento firmado. Hay un tope diario de pagarés de ejemplo, porque cada constancia se pide al prestador de servicios de certificación. En producción no existe.
+
+## ADR-053 · Constancia de verificación de identidad para quien firma
+Al terminar de firmar, la persona puede descargar su constancia de verificación de identidad: qué se verificó (INE ante la Lista Nominal, CURP ante RENAPO, prueba de vida y comparación facial), con qué resultado y para qué documento. Es el mismo archivo que va en el expediente del título, con su constancia NOM-151. Sólo se descarga con la liga de firma y durante las 24 horas siguientes a la firma; después la tiene el emisor en el expediente. No contiene fotos ni datos biométricos.
+
+## ADR-054 · La constancia NOM-151 en el verificador público
+El verificador por folio dice si la versión vigente del título tiene su constancia de conservación NOM-151, quién la emitió y cuándo. No publica el folio de la constancia ni las de versiones anteriores, para no revelar cuántas veces se endosó o avaló el título.
+
+## ADR-055 · Plantilla v3 del pagaré (sólo sandbox)
+En el sandbox, los pagarés nuevos usan la plantilla v3: el texto cambiario va solo, seguido de la sección «Forma electrónica de este pagaré», que explica cómo existe, circula y se conserva el título sin condicionar el pago, e incluye una cláusula de jurisdicción. El PDF usa el diseño actual de Titula. En producción sigue la plantilla revisada hasta que el despacho apruebe la nueva.
+
+## ADR-056 · Jurisdicción por foros, a elección del tenedor (sólo sandbox)
+La cláusula de jurisdicción del pagaré nombra sólo los tribunales que permite el artículo 1093 del Código de Comercio, con los datos del propio título: el domicilio del suscriptor, el lugar de pago y, si consta, el domicilio del beneficiario. Quien cobra elige entre ellos al demandar. El domicilio del deudor siempre está en la lista.
+
+
+## ADR-057 · Datos de las personas leídos de su constancia
+Para evitar errores de dedo, quien emite puede subir la Constancia de Situación Fiscal o la constancia de la CURP de cada persona: Titula lee su texto, sin OCR ni terceros, y devuelve el nombre o la denominación, el RFC, la CURP y el domicilio fiscal listos para el pagaré. Guarda lo leído y la huella del archivo, no el archivo. Si el título cita esa lectura, la persona tiene que coincidir con ella; el evento de creación anota de dónde salieron los datos de cada persona, también cuando vienen del expediente del propio emisor. Una foto o un escaneo no se puede leer: se pide el PDF original.
+
+## ADR-058 · La persona entrega su constancia por una liga
+Quien emite puede mandar a la persona una liga para que suba ella misma su constancia. La página dice quién pide los datos, lee el PDF, le muestra lo leído y sólo lo entrega cuando ella lo confirma. Así el pagaré se arma con datos que la propia persona entregó, y el evento de creación lo anota. La liga vence y admite pocos intentos; Titula guarda sólo el hash de su token.
+
+## ADR-059 · El texto de cada plantilla se puede leer
+Quien emite puede leer el texto de una plantilla antes de elegirla. Titula lo arma con los datos del título en corchetes y lo entrega junto con la huella del archivo de la plantilla, la misma que queda en cada pagaré emitido con ella. El texto no se edita por API.
+
+## ADR-060 · Resumen de endosos y avales
+La consola muestra cuántos endosos y avales esperan firma, cuántos se registraron desde una fecha y el importe de los títulos endosados. Cada operación de la lista dice el importe del título y si su liga de firma sigue abierta, venció o ya se usó.
+
+## ADR-061 · Conteo por estado en el resumen de cartera
+El resumen de cartera dice cuántos títulos hay en cada estado y cuánto suman los vencidos. El aval por una parte del importe sigue disponible por API; la consola ofrece sólo el aval por el total. El endoso es siempre por el total, como manda la ley.
+
+## ADR-062 · Diseño v5 del pagaré y de los recuadros de endoso y aval
+El pagaré v5 tiene el mismo texto legal que la v4, con un recuadro de consulta con QR al verificador y el nivel de firma de cada firmante. Los recuadros de endoso y aval usan el mismo diseño, imprimen los datos del certificado con que se firman y nunca recortan su texto: si no cabe, el acto va en constancia aparte. Sólo en el sandbox, en revisión del despacho.
+
+## ADR-063 · Seis espacios más altos para endosos y avales
+La hoja «Endosos y avales» del pagaré v6 tiene 6 espacios de 82 × 66 mm en lugar de 8 de 82 × 44 mm, para que el aval o endoso más largo quepa completo con letra normal y los datos del certificado. Mismo texto legal que la v5. Sólo en el sandbox, en revisión del despacho.
+
+## ADR-064 · Página 1 del pagaré sin repeticiones
+El pagaré v7 identifica a cada parte una sola vez fuera del texto cambiario, en su recuadro de firma, con la fórmula del aval junto a la firma del avalista y sin la tabla de datos. Agrega el domicilio para todo lo relativo al pagaré, la forma de calcular los intereses y la ley aplicable. Sólo en el sandbox, en revisión del despacho.
+
+## ADR-065 · Términos definidos y redacción jurídica mexicana en el pagaré
+El pagaré v8 define cada término en su primer uso, en negritas y entre comillas dobles (Pagaré, Suscriptor, Beneficiario, Suma Principal, Fecha de Vencimiento, Lugar de Pago, Tenedor, Sistema, Folio y otros), lo usa con mayúscula en todo el documento y adopta la redacción jurídica de uso en México. Sólo en el sandbox, en revisión del despacho.
+
+## ADR-066 · Cadena de suministro
+Las acciones de integración continua van fijadas por huella, las dependencias se auditan contra vulnerabilidades conocidas en cada cambio y cada semana, y Dependabot propone las actualizaciones de seguridad como PR revisables.
+## ADR-067 · PDF reales en el modo de ejemplo
+El modo de ejemplo de la consola muestra el PDF del pagaré generado por el núcleo con la plantilla vigente del sandbox, con datos ficticios y marca de agua del sandbox.
+
+## ADR-068 · Matriz de autorización
+Cada ruta de la API está clasificada por quién puede usarla, y una prueba automática comprueba que un emisor no ve ni mueve objetos de otro, ni distingue un objeto ajeno de uno inexistente.
+
+## ADR-069 · Despliegue por digest y revisión de la imagen
+Titula despliega la imagen por su digest, no por una etiqueta, y revisa la imagen completa (Python y sistema operativo) en cada cambio y cada semana.
+
+## ADR-070 · Doble aprobación de cancelaciones
+Cancelar un pagaré por pago total o por acuerdo de las partes pide la aprobación de una segunda persona, salvo una integración cuyos pagos se validaron por SPEI. La organización puede apagarla; el cambio queda registrado.
+
+## ADR-071 · Bitácora de seguridad y alertas
+Titula registra los eventos de seguridad (accesos rechazados, cancelaciones, endosos, cambios de personas, de políticas y de destinos de avisos) sin datos personales, y avisa cuando aparecen patrones fuera de lo normal.
+
+## ADR-074 · Plantillas del cliente con revisión por IA
+Una organización puede agregar sus propias estipulaciones al pagaré, en texto plano, dentro del esqueleto de Titula, que conserva todo lo que hace válido y circulable al título. Cada versión queda fija con su huella. Reglas fijas y una revisión por IA dan recomendaciones; una persona de la organización la acepta antes de emitir, y el texto exacto de las estipulaciones queda en el registro de cada título.
+
+## ADR-079 · La cartera por fecha de vencimiento
+El resumen de cartera dice cuánto vence en cada mes, y la lista de títulos puede ordenarse del que vence primero al último y filtrarse por varios estados a la vez. Un título a la vista o a cierto plazo no tiene fecha conocida hasta que se presenta: va aparte, sin inventarle una.
+
+## ADR-080 · Fecha de registro de avales y endosos
+La lista de operaciones dice cuándo quedó en la cadena del título cada aval o endoso ya firmado, además de cuándo se pidió.
+
+## ADR-081 · Adeudo y paquete para demandar
+De un título vencido, la API dice cuánto se debe a una fecha y cómo se aplicó cada pago (moratorios, ordinarios, comisiones y principal), y entrega el expediente con una ficha de hechos para el abogado. No cambia el título ni su saldo en el registro. La ficha está en revisión legal y sólo sale en el sandbox.
+
+## ADR-082 · Respaldo de la constancia NOM-151 en el sandbox
+Si el prestador de las constancias no responde, el sandbox usa una simulada y la marca como tal, para que las pruebas no se detengan. En producción no hay respaldo: sin constancia real, la firma no se registra y la API responde 503.
+
+## ADR-086 · El pagaré no lleva datos del negocio que le dio origen
+Tu referencia y tus metadatos se guardan aparte: no van en el PDF del pagaré, su huella, sus eventos ni su expediente, y la API sólo te los devuelve a ti. En las plantillas propias se bloquea lo que hace depender el pagaré de otro contrato, y se advierte cuando se menciona el negocio que le dio origen.
+
+## ADR-088 · Pagaré v9 y actos sólo dentro del título
+El Tenedor se define en la promesa de pago, el domicilio junto a la firma sirve también para requerir de pago y emplazar, y la fórmula del aval queda completa junto a la firma. Todo aval o endoso posterior se firma dentro del propio pagaré, en uno de sus 6 espacios: cuando se ocupan todos, la API responde 409 y el pagaré se sustituye por uno nuevo. Está en revisión legal y sólo sale en el sandbox.
+
+## ADR-089 · Aviso de tasa alta
+Cuando una tasa fija supera el referente que suelen usar los jueces para revisar la usura, la respuesta del título trae `advertencias`. Avisa sólo a quien lo creó, no impide emitir y no es parte del pagaré. Las tasas variables no se evalúan.
+
+## ADR-090 · Liquidación del pagaré
+El paquete para demandar trae, aparte de la ficha de trabajo del abogado, una liquidación con el cálculo de lo que se debe para que la parte actora la suscriba. El adeudo dice cada periodo de intereses, para que cualquiera repita la cuenta. Está en revisión legal y sólo sale en el sandbox.
+
+## ADR-091 · Sello de cierre
+Al cancelarse un pagaré, su PDF recibe un sello de Titula (pagado, sustituido o cancelado) dibujado con una huella que sale del propio título y del hecho que lo cerró. Las firmas de las partes siguen válidas debajo. Además se emite una constancia de cierre, y el suscriptor puede descargar su pagaré con la misma liga con que firmó. Lo que decide si un pagaré está cancelado es el registro, no el dibujo. Está en revisión legal y sólo sale en el sandbox.
+
+## ADR-092 · Un pagaré cancelado sin pagarse no tiene saldo
+Cuando un pagaré se cancela por sustitución, por acuerdo de las partes o por resolución judicial, su `saldo` es null: con ese título ya no se cobra. No significa que la deuda que le dio origen se haya extinguido. Un pagaré pagado por completo tiene saldo `0.00`.
+
+## ADR-093 · Cambio de secreto y pausa de un destino de avisos
+El secreto de un destino se cambia sin perder avisos: durante el plazo que elijas (24 horas por omisión) cada aviso lleva dos firmas `v1`, la nueva y la anterior, y basta con que una coincida. Si se filtró, pide `0` horas. Un destino que en 72 horas no acepta ningún aviso se pausa; sus avisos se guardan y salen en orden cuando lo reactivas.
+
+## ADR-094 · Renovación de los sellos de tiempo
+Las firmas de un pagaré se comprueban años después gracias a un sello de tiempo, y ese sello también lleva un certificado que vence. Un año antes de que venza, Titula agrega uno nuevo encima. Es una revisión más del mismo PDF: el archivo anterior queda completo adentro y no cambian el texto, las firmas ni el tenedor. Queda registrado con el evento `sello.renovado`. Los títulos cancelados se siguen renovando 10 años.
+
+## ADR-095 · Consulta judicial por oficio
+Si ninguna parte le entrega un código al juzgado, éste se lo puede pedir a Titula por oficio. Una persona de Titula comprueba que el oficio es auténtico y otra distinta lo aprueba; entonces nace un código normal de consulta judicial. Las partes lo ven en su lista como `titula_por_oficio`, salvo que el oficio pida reserva. Las rutas de oficios son sólo del equipo de Titula.
+
+## ADR-096 · Planes, consumo y topes
+Tu consumo se calcula de los mismos eventos que puedes leer: un título cuenta cuando se emite, no cuando lo creas. Pasar de los títulos incluidos no detiene nada, y puedes poner un tope de gasto al mes. Lo que tu plan no incluye responde 403 con `type` `https://docs.titula.mx/errores/plan`. Ningún plan ni falta de pago impide leer, cobrar, endosar o cancelar un título que ya existe. En el sandbox no hay topes.
+
+## ADR-097 · Verificar la identidad de todos los firmantes
+Una organización puede encender una política para que toda liga de firma verifique la identidad, sin pedirlo en cada llamada. Mientras esté encendida, `verificar_identidad: false` no la evita y crear un título exige la CURP de cada persona física que firma. Las ligas ya entregadas no cambian.
+
+## ADR-098 · Contratar y comprar en línea
+Titula se contrata sin hablar con ventas: eliges plan, subes tu constancia fiscal, firmas el contrato con la e.firma de tu empresa y pagas. Tu llave no sale de tu computadora y el pago ocurre en la página de la pasarela, así que Titula nunca ve tu tarjeta. Un cliente compra paquetes o sube de plan desde su cuenta. En el sandbox los pagos son simulados y sólo existe una empresa ficticia; en producción todavía no está abierto.
+
+## ADR-099 · Cada firma se valida a la hora en que se firmó
+El certificado de quien firma puede vencer después: el de una sesión dura una hora y una e.firma, cuatro años. Por eso `cadena_confiable` y `firmas_validas` se calculan a la hora que prueba el sello de tiempo de la firma, y no a la de tu consulta. Si ese sello falta o no es de una autoridad aceptada, se usa la hora de la consulta. Un certificado que ya estaba vencido al firmar se rechaza siempre.
+
+## ADR-100 · IP fija de salida y reparto de avisos
+En producción, los avisos y las llamadas de Titula a otros sistemas saldrán siempre desde la misma dirección IP, para que la puedas autorizar en tu red. Los avisos se siguen repartiendo cada minuto y su forma no cambia. El sandbox no tiene IP fija.
+
+## ADR-101 · Alta automática de quien contrata
+Al pagar, tu cuenta se crea sola y llega la invitación al correo que diste; `cuenta` dice en qué va. Si ese correo ya entra a otra organización, das otro con `cambiarCorreoContratacion`. Una empresa que ya es cliente no contrata otra vez: quien la administra invita a su gente. En el sandbox la cuenta es simulada.
+
+## ADR-102 · Segundo factor obligatorio y restablecer el acceso
+Todas las personas entran a la consola con segundo factor. Quien lo pierde pide a quien administra su organización que restablezca su acceso; con `obtenerMiAcceso` cada quien ve sus formas de entrar y sus sesiones. Quitar el acceso a una persona, restablecerlo o cambiar sus roles invalida en ese momento los tokens que ya tenía: vuelve a entrar. Las cuentas de servicio no cambian.
+
+## ADR-103 · Si sólo una persona administra y pierde su acceso
+Al contratar, quien va a administrar verifica su identidad. Si después pierde su segundo factor y nadie más administra la organización, pide ayuda desde la entrada, vuelve a verificar que es la misma persona y espera 24 horas. En ese tiempo se avisa a su correo y al del representante legal, y cualquiera de los dos puede detenerlo. Con dos personas que administren no hace falta: una le devuelve el acceso a la otra en minutos.
+
+## ADR-104 · El nombre de quien administra es el de su identificación
+Al contratar, el nombre que diste se compara con el de tu identificación oficial. Basta con un nombre y un apellido, sin diminutivos. Si no coincide, lo corriges con `nombre` en el siguiente intento de `verificarIdentidadContratacion`. Titula guarda si coincidió, no tu nombre oficial.
+
+## ADR-105 · La vigencia de cada e.firma se pregunta al SAT
+Antes y después de firmar, Titula pregunta al SAT si la e.firma está vigente. No le manda el certificado ni datos de la persona. Con una e.firma revocada no se puede firmar. La respuesta firmada del SAT queda en el PDF y en el expediente. Si el SAT no contesta, la firma queda y `vigencia_certificado` dice `por_confirmar`; el aviso `vigencia.confirmada` llega cuando contesta.
+
+## ADR-106 · Los oficios de juzgado se atienden desde la consola
+Sólo para el equipo de Titula. Nada cambia para quien integra: las partes siguen viendo en `listarConsultasJudiciales` cuándo se le dio acceso a un juzgado.
+
+## ADR-107 · Cabeceras de seguridad en toda respuesta
+La API responde siempre con HSTS, `nosniff`, `Referrer-Policy` y una política de contenido cerrada. Las respuestas de `/v1` llevan `Cache-Control: no-store`: no las guardes en un caché compartido. `/docs` sólo existe en el sandbox.
+
+## ADR-108 · e.firmas de las dos autoridades vigentes del SAT
+Titula acepta las e.firmas que emite la autoridad AC7 del SAT, además de las de AC5. Nada cambia en tu integración.
+
+## ADR-109 · No se aceptan PDF con contenido activo
+`subirDocumento` responde 422 si el PDF trae programas, archivos adentro o formularios que envían datos, o si está protegido de forma que no se puede revisar. El `detail` dice qué encontró. Imprime el documento como PDF y sube esa copia.
+
+## ADR-110 · Los documentos pasan por un antivirus
+`subirDocumento` revisa cada PDF con un antivirus antes de guardarlo. Responde 422 si encuentra algo peligroso o si no lo puede revisar completo, y 503 si el antivirus no contesta. Con 503, repite la solicitud un minuto después con la misma `Idempotency-Key`. Da a esta operación al menos 60 segundos de espera.
+
+## ADR-111 · Los oficios se leen en una copia hecha de imágenes
+`subirDocumento` responde también `revisado_en`: cuándo salió limpio el archivo del antivirus. El resto sólo cambia para el equipo de Titula, que lee los oficios de juzgado página por página, como imagen, sin abrir el PDF original.
+
+## ADR-112 · Lectura de la escritura y la boleta de una empresa
+`leerPoder` lee la escritura y la boleta de inscripción de quien firma por una empresa y contesta punto por punto, con su página: si puede suscribir títulos de crédito, si firma por sí mismo, si tiene límite y si está inscrito. Una persona de tu organización lo confirma con `confirmarLecturaPoder`. Después cita la lectura en `representaciones` al crear el título: el expediente lleva entonces una constancia de representación. Es opcional por API. Titula no califica las facultades. La escritura se manda a un proveedor de IA; `ia` dice cuál. Da a `leerPoder` al menos 120 segundos de espera.
+
+## ADR-113 · Qué es sólo para personas, y avisos de consumo
+Toda la consola funciona sobre esta API. Las operaciones con `x-solo-persona: true` exigen la cuenta de una persona: con la llave de un sistema responden 403 `Sólo personas`. Dos avisos nuevos, `consumo.cerca` y `consumo.alcanzado`, llegan al 80 % y al 100 % de los pagarés de tu plan o de tu tope de gasto. No son de un título: no traen `folio` ni `secuencia`. Sólo los recibe el destino que los pide en `tipos`.
+
+## ADR-114 · Facultades en el aval posterior y en el endoso
+`agregarAval` y `endosarTitulo` aceptan `representacion`, el id de una lectura confirmada con `confirmarLecturaPoder`. El endoso acepta además `representante`: quién firma por la empresa que endosa. Los dos son opcionales. `listarLecturasPoder` trae las lecturas de una empresa que todavía se pueden citar. Con ellos, el expediente lleva una constancia de representación de ese acto. Todavía no existe en producción.

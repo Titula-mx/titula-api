@@ -5,7 +5,20 @@ import datetime as dt
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
+from . import canon
+
 CDMX = ZoneInfo("America/Mexico_City")
+
+# ADR-091, spec/cierre.md
+FORMATO_CIERRE = "titula.cierre/0.1"
+CLASE_DE_MOTIVO = {"pago_total": "pagado", "sustitucion": "sustituido", "acuerdo_partes": "cancelado",
+                   "resolucion_judicial": "cancelado"}
+
+
+def huella_de_cierre(folio: str, hash_titulo: dict, hash_evento: dict) -> dict:
+    """La huella del título más el hecho que lo cerró. Cualquiera con el expediente la puede recalcular."""
+    return canon.hash_objeto({"formato": FORMATO_CIERRE, "folio": folio, "hash_titulo": hash_titulo,
+                              "evento_cancelacion": hash_evento})
 
 
 def firmantes_requeridos(titulo: dict) -> list[dict]:
@@ -29,6 +42,7 @@ def calcular(eventos: list[dict], hoy: dt.date | None = None) -> dict:
         f["firmante_id"]: {
             "firmante_id": f["firmante_id"], "rol": f["rol"], "estado": "pendiente", "firmada_en": None,
             "nombre": f["firmante"]["persona"]["nombre"], "nivel_firma": f["firmante"]["nivel_firma"],
+            "vigencia_certificado": None,
         }
         for f in firmantes_requeridos(titulo)
     }
@@ -38,20 +52,31 @@ def calcular(eventos: list[dict], hoy: dt.date | None = None) -> dict:
     emitido_en = None
     pagado = Decimal("0")
     ultimo_pdf = creado["datos"]["hash_pdf"]
+    espacios_ocupados = 0  # ADR-062: espacios de la hoja «Endosos y avales» ya firmados
     circulacion = {"en_garantia": False, "acreedor_prendario": None, "procuradores": [],
                    "endosos": [], "avales_posteriores": [], "pagos": []}
     procurador_clientes: set[str] = set()
     garantia_cliente = None
     claves_rastreo: set[str] = set()
     operaciones_registradas: set[str] = set()
+    # ADR-039: solicitud de cancelación por resolución judicial que espera revisión jurídica.
+    cancelacion_pendiente = None
+    pagado_el = None
+    cierre = None  # ADR-091: con qué se cerró, su huella y, cuando exista, el sello
 
     for e in eventos[1:]:
         t, d = e["tipo"], e["datos"]
         if t == "firma.registrada":
             if d["firmante_id"] in firmas:
+                # En una plantilla A1 cada quien firma con el certificado de la sesión (A1) o con su e.firma (A2).
                 firmas[d["firmante_id"]].update(estado="firmada", firmada_en=e["ocurrido_en"],
-                                                certificado_serie=d["certificado"]["serie"])
+                                                certificado_serie=d["certificado"]["serie"],
+                                                nivel_firma=d.get("nivel_firma") or firmas[d["firmante_id"]]["nivel_firma"],
+                                                vigencia_certificado=(d.get("vigencia_certificado") or {}).get("estado"))
                 ultimo_pdf = d["hash_documento_firmado"]
+        elif t == "vigencia.confirmada":  # ADR-105: no cambia el estado del título
+            if d["firmante_id"] in firmas:
+                firmas[d["firmante_id"]]["vigencia_certificado"] = d["al_firmar"]
         elif t == "titulo.emitido":
             estado, tenedor, emitido_en = "vigente", d["tenedor"], e["ocurrido_en"]
             tenedor_cliente = emisor_id
@@ -60,12 +85,14 @@ def calcular(eventos: list[dict], hoy: dt.date | None = None) -> dict:
         elif t == "aval.registrado":
             if d.get("en_titulo"):
                 ultimo_pdf = d["hash_documento"]  # ADR-026: el aval se firmó dentro del título
+                espacios_ocupados += 1
             operaciones_registradas.add(d["operacion_id"])
             circulacion["avales_posteriores"].append(
                 {"avalista": d["avalista"], "avalado": d["avalado"], "fecha": e["ocurrido_en"]})
         elif t == "endoso.registrado":
             if d.get("en_titulo"):
                 ultimo_pdf = d["hash_documento"]  # ADR-026: el endoso se firmó dentro del título
+                espacios_ocupados += 1
             operaciones_registradas.add(d["operacion_id"])
             circulacion["endosos"].append({
                 "clase": d["clase"], "endosante": d["endosante"], "endosatario": d["endosatario"],
@@ -91,14 +118,35 @@ def calcular(eventos: list[dict], hoy: dt.date | None = None) -> dict:
                 "importe": d["importe"], "fecha_valor": d["fecha_valor"], "medio": d["medio"],
                 "clave_rastreo": d.get("clave_rastreo"), "saldo_despues": d["saldo_despues"]})
         elif t == "titulo.pagado":
-            estado = "pagado"
+            estado, pagado_el = "pagado", d.get("fecha")
+        elif t == "cancelacion.solicitada":
+            cancelacion_pendiente = {
+                "evento_id": e["id"], "solicitada_en": e["registrado_en"], "motivo": d["motivo"],
+                "referencia": d.get("referencia"), "organo": d.get("organo"), "soporte": d.get("soporte", []),
+                "persona": e["actor"].get("persona"), "cliente_api": e["actor"].get("cliente_api")}
+        elif t == "cancelacion.rechazada":
+            cancelacion_pendiente = None
         elif t == "titulo.cancelado":
             estado = "cancelado"
+            cancelacion_pendiente = None
+            clase = CLASE_DE_MOTIVO[d["motivo"]]
+            cierre = {"clase": clase, "motivo": d["motivo"], "fecha": e["ocurrido_en"],
+                      "pagado_el": pagado_el if clase == "pagado" else None, "referencia": d.get("referencia"),
+                      "huella": huella_de_cierre(titulo["folio"], creado["datos"]["hash_titulo"], e["hash"]),
+                      "sello": None}
+        elif t == "sello.renovado":  # ADR-094: el mismo PDF con un sello de tiempo nuevo
+            ultimo_pdf = d["hash_documento"]
+        elif t == "titulo.sellado":
+            ultimo_pdf = d["hash_documento"]
+            cierre["sello"] = {"hash_documento": d["hash_documento"], "hash_constancia": d["hash_constancia_cierre"],
+                               "sellado_en": e["ocurrido_en"], "simulado": d["simulado"]}
 
     saldo = None
     if estado in ("vigente", "pagado", "cancelado"):
         saldo = {"monto": f"{Decimal(titulo['importe']['monto']) - pagado:.2f}",
                  "moneda": titulo["importe"]["moneda"]}
+    if estado == "cancelado" and Decimal(saldo["monto"]) > 0:
+        saldo = None  # ADR-092: con un título cancelado ya no se cobra; lo pagado queda en `circulacion`
     if estado == "vigente":
         v = titulo["vencimiento"]
         if v["clase"] == "dia_fijo" and dt.date.fromisoformat(v["fecha"]) < hoy:
@@ -112,9 +160,16 @@ def calcular(eventos: list[dict], hoy: dt.date | None = None) -> dict:
         "saldo": saldo,
         "creado_en": creado["registrado_en"],
         "emitido_en": emitido_en,
+        "hash_titulo": creado["datos"]["hash_titulo"],  # ADR-049: la huella del título, de sus datos; no cambia nunca
         "hash_pdf_vigente": ultimo_pdf,
         "ultimo_evento": {"secuencia": eventos[-1]["secuencia"], "hash": eventos[-1]["hash"]},
         "circulacion": circulacion,
+        "cierre": cierre,
+        "marca": creado["datos"].get("marca"),  # ADR-051: con la que se emitió; no cambia
+        # Pública: sin la persona ni el cliente que la pidió (ésos quedan en _control).
+        "cancelacion_pendiente": None if cancelacion_pendiente is None else {
+            **{k: cancelacion_pendiente[k] for k in ("solicitada_en", "motivo", "referencia", "organo", "soporte")},
+            "solicitada_por": cancelacion_pendiente["persona"]},
         # Control por API (spec/eventos.md §2 bis). No se publica tal cual en la respuesta.
         "_control": {
             "emisor": emisor_id,
@@ -123,6 +178,8 @@ def calcular(eventos: list[dict], hoy: dt.date | None = None) -> dict:
             "garantia": garantia_cliente,
             "claves_rastreo": claves_rastreo,
             "operaciones_registradas": operaciones_registradas,
+            "cancelacion": cancelacion_pendiente,
+            "espacios_ocupados": espacios_ocupados,
         },
     }
 

@@ -1,0 +1,17 @@
+{
+  "_": "Vector de la huella de cierre (cierre.md). Lo prueban la API y la consola.",
+  "formato": "titula.cierre/0.1",
+  "folio": "TT-01MA8M9HS79WDSVQ8RFBGF4M5B",
+  "hash_titulo": {
+    "alg": "sha-256",
+    "valor": "b6ac5d1cd689d9d6f9cc313d77e31c214bc29e5a05cca8727a8433e24aa68211"
+  },
+  "evento_cancelacion": {
+    "alg": "sha-256",
+    "valor": "5783fdd988fedeef27c309ec4fd0540600853c5bf1c37d270fb006ce1ca77b0c"
+  },
+  "huella_cierre": {
+    "alg": "sha-256",
+    "valor": "a933423b2ce72975569295e56ebe4335ac53887fcc276df4302241e7dcc47464"
+  }
+}

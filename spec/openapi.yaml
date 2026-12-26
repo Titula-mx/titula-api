@@ -29,8 +29,14 @@ tags:
   - name: Evidencia
   - name: Consulta judicial
     description: Arts. 47 y 54 LGTOC. El juzgado consulta el título con un código que le entrega una de las partes (ADR-027).
+  - name: Oficios judiciales
+    description: Sólo el equipo de Titula. El juzgado pide la consulta por oficio y ninguna parte entregó un código (ADR-095).
   - name: Verificación pública
   - name: Webhooks
+  - name: Organización
+    description: Personas de la organización y sus roles en Titula (ADR-047). Sólo con un token de persona.
+  - name: Contratación
+    description: Contratar Titula en línea (ADR-098). Pública; cada contratación se continúa con su propio secreto.
   - name: Sandbox
     description: Rutas que sólo existen en el sandbox para probar integraciones. En producción responden 404.
 
@@ -40,7 +46,7 @@ paths:
       tags: [Plantillas]
       operationId: listarPlantillas
       summary: Plantillas aprobadas para el emisor
-      description: Cada emisor usa sólo plantillas aprobadas por su área legal y por Titula. El texto legal no se manda por API.
+      description: Cada emisor usa sólo plantillas aprobadas por su área legal y por Titula. El cliente no manda texto legal; lo pone la plantilla. Para leerlo, `obtenerTextoPlantilla` (ADR-059).
       security:
         - oauth2: [titulos:leer]
       responses:
@@ -55,6 +61,171 @@ paths:
                   datos:
                     type: array
                     items: { $ref: '#/components/schemas/Plantilla' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/plantillas/{plantilla_id}/texto:
+    get:
+      tags: [Plantillas]
+      operationId: obtenerTextoPlantilla
+      summary: Leer el texto de una plantilla
+      description: |
+        ADR-059. El texto de la plantilla tal como lo arma Titula, con los datos de cada título en corchetes
+        (por ejemplo `[Suscriptor]` o `[importe]`), para que quien emite lo lea antes de elegirla. Sólo lectura:
+        el texto no se edita por API. `hash_texto` es la huella del archivo de la plantilla, la misma que queda en
+        cada título emitido con esa versión. Sin `version`, la vigente en el ambiente; con `version`, cualquiera que
+        haya emitido títulos en él. Las versiones que sólo existen en el sandbox responden 404 en producción.
+      security:
+        - oauth2: [titulos:leer]
+      parameters:
+        - name: plantilla_id
+          in: path
+          required: true
+          schema: { type: string, pattern: '^[a-z0-9_]{3,64}$' }
+        - name: version
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1 }
+      responses:
+        '200':
+          description: El texto de la plantilla.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TextoPlantilla' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/plantillas-cliente:
+    get:
+      tags: [Plantillas]
+      operationId: listarPlantillasCliente
+      summary: Plantillas del cliente de la organización
+      description: |
+        ADR-074. Las plantillas con estipulaciones propias de la organización, cada una con su última versión, su
+        revisión y si está aceptada. Las de Titula siguen en `listarPlantillas`.
+      security:
+        - oauth2: [titulos:leer]
+      responses:
+        '200':
+          description: Plantillas del cliente.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [datos]
+                properties:
+                  datos:
+                    type: array
+                    items: { $ref: '#/components/schemas/PlantillaCliente' }
+        default: { $ref: '#/components/responses/Error' }
+    post:
+      tags: [Plantillas]
+      operationId: crearPlantillaCliente
+      x-solo-persona: true
+      x-autenticacion-reciente: true
+      summary: Crear una plantilla del cliente o una versión nueva
+      description: |
+        ADR-074. Las estipulaciones van como texto plano; nunca HTML ni Word. Sin `plantilla_id` crea una plantilla
+        nueva; con él, una versión nueva de esa plantilla. Cada versión es fija: corregir es crear otra. Al crearla
+        corre la revisión (reglas fijas y, si está configurada, IA) y la respuesta la trae. La versión no se usa
+        para emitir hasta que una persona la acepta.
+      security:
+        - oauth2: [organizacion:administrar]
+      parameters:
+        - $ref: '#/components/parameters/TokenIdentidad'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CrearPlantillaCliente' }
+      responses:
+        '201':
+          description: Versión creada y revisada.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PlantillaCliente' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/plantillas-cliente/{plantilla_id}:
+    get:
+      tags: [Plantillas]
+      operationId: obtenerPlantillaCliente
+      summary: Una plantilla del cliente con todas sus versiones
+      security:
+        - oauth2: [titulos:leer]
+      parameters:
+        - $ref: '#/components/parameters/PlantillaClienteId'
+      responses:
+        '200':
+          description: La plantilla, con su historia.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PlantillaCliente' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/plantillas-cliente/{plantilla_id}/versiones/{version}/aceptacion:
+    post:
+      tags: [Plantillas]
+      operationId: aceptarPlantillaCliente
+      x-solo-persona: true
+      x-autenticacion-reciente: true
+      summary: Aceptar una versión para emitir con ella
+      description: |
+        ADR-074. Una persona declara que revisó las recomendaciones y que el texto es responsabilidad de su
+        organización. No procede si la revisión tiene un hallazgo `bloquea`. Queda en una bitácora de solo agregar y
+        en la bitácora de seguridad.
+      security:
+        - oauth2: [organizacion:administrar]
+      parameters:
+        - $ref: '#/components/parameters/PlantillaClienteId'
+        - name: version
+          in: path
+          required: true
+          schema: { type: integer, minimum: 1 }
+        - $ref: '#/components/parameters/TokenIdentidad'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [acepto]
+              properties:
+                acepto:
+                  type: boolean
+                  enum: [true]
+                  description: Revisé las recomendaciones; el texto es responsabilidad de mi organización.
+      responses:
+        '200':
+          description: Versión aceptada.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PlantillaCliente' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/plantillas-cliente/{plantilla_id}/retiro:
+    post:
+      tags: [Plantillas]
+      operationId: retirarPlantillaCliente
+      x-solo-persona: true
+      x-autenticacion-reciente: true
+      summary: Retirar una plantilla del cliente
+      description: ADR-074. Deja de ofrecerse para emitir. Los títulos ya emitidos con ella no cambian.
+      security:
+        - oauth2: [organizacion:administrar]
+      parameters:
+        - $ref: '#/components/parameters/PlantillaClienteId'
+        - $ref: '#/components/parameters/TokenIdentidad'
+      responses:
+        '200':
+          description: Plantilla retirada.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PlantillaCliente' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
         default: { $ref: '#/components/responses/Error' }
 
   /v1/titulos:
@@ -97,7 +268,7 @@ paths:
         mientras todavía los pueda consultar: si ya los endosó a otro, dejan de aparecer (ADR-035).
         Con `estado`, o con `relacion=recibidos`, una página puede traer menos de `limite` títulos aunque haya
         más: sigue pidiendo mientras `siguiente_cursor` no sea nulo. Un cursor sólo vale con la misma
-        `relacion` con la que se obtuvo.
+        `relacion` y el mismo `orden` con los que se obtuvo.
       security:
         - oauth2: [titulos:leer]
       parameters:
@@ -107,13 +278,42 @@ paths:
           schema: { type: string, enum: [emitidos, recibidos], default: emitidos }
         - name: estado
           in: query
-          schema: { $ref: '#/components/schemas/EstadoTitulo' }
+          description: Uno o varios estados, separados por comas (ADR-079).
+          style: form
+          explode: false
+          schema:
+            type: array
+            minItems: 1
+            items: { $ref: '#/components/schemas/EstadoTitulo' }
+        - name: orden
+          in: query
+          description: |
+            `registro` (por omisión), el orden en que se crearon o recibieron. `vencimiento`, los títulos por cobrar
+            (vigentes y vencidos) del que vence primero al último, y al final los que no tienen día fijo (ADR-079). No
+            se combina con `referencia_externa` ni con `serie`. Usa el mismo índice que `GET /v1/cartera/resumen`: si
+            éste responde `completo: false`, a la lista le pueden faltar títulos.
+          schema: { type: string, enum: [registro, vencimiento], default: registro }
+        - name: vence_desde
+          in: query
+          description: Sólo con `orden=vencimiento`. Vence ese día o después. Deja fuera los que no tienen día fijo (ADR-079).
+          schema: { type: string, format: date }
+        - name: vence_hasta
+          in: query
+          description: Sólo con `orden=vencimiento`. Vence ese día o antes. Deja fuera los que no tienen día fijo (ADR-079).
+          schema: { type: string, format: date }
         - name: referencia_externa
           in: query
           schema: { type: string }
         - name: serie
           in: query
           schema: { type: string }
+        - name: grupo
+          in: query
+          description: |
+            Sólo los títulos de un grupo de la cartera, con el valor `grupo` que da `GET /v1/cartera/resumen` para la
+            misma `relacion` (ADR-046). Sólo trae títulos vigentes y vencidos, los mismos que cuenta el resumen.
+            Como `estado`, puede devolver páginas cortas.
+          schema: { type: string, maxLength: 320 }
         - $ref: '#/components/parameters/Cursor'
         - $ref: '#/components/parameters/Limite'
       responses:
@@ -130,6 +330,33 @@ paths:
                     items: { $ref: '#/components/schemas/Titulo' }
                   siguiente_cursor:
                     type: [string, 'null']
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/cartera/resumen:
+    get:
+      tags: [Títulos]
+      operationId: resumenCartera
+      summary: Cartera vigente agrupada por quién la tiene
+      description: |
+        Con `relacion=emitidos`, los títulos vigentes y vencidos que emitió la organización, agrupados por quién los
+        tiene hoy: en propiedad de otro tenedor, en garantía, en procuración o en cartera propia, en ese orden de
+        precedencia. Con `relacion=recibidos`, los que recibió por endoso y todavía puede ver, agrupados por emisor
+        (ADR-046). Saldos exactos en texto decimal, por moneda.
+
+        Cada grupo trae `grupo`, que se pasa a `GET /v1/titulos?grupo=` para ver sus folios. Si había demasiados
+        títulos con eventos nuevos para calcularlos en una sola consulta, `completo` es false: vuelve a pedirlo.
+      security:
+        - oauth2: [titulos:leer]
+      parameters:
+        - name: relacion
+          in: query
+          schema: { type: string, enum: [emitidos, recibidos], default: emitidos }
+      responses:
+        '200':
+          description: Resumen de la cartera.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CarteraResumen' }
         default: { $ref: '#/components/responses/Error' }
 
   /v1/titulos/{folio}:
@@ -211,6 +438,10 @@ paths:
                     prueba de vida y comparación facial; ADR-019). La persona física que firma (el firmante o el
                     representante de la persona moral) debe tener CURP en el título: la CURP que confirme RENAPO tiene
                     que ser esa. Sin CURP responde 422. Sin verificación aprobada, la firma se rechaza.
+                    Con una plantilla de nivel A1 la verificación siempre se pide, aunque llegue `false`: el firmante
+                    elige entre un certificado emitido al momento y su e.firma, y en los dos casos verifica su
+                    identidad. También se pide siempre si la organización verifica a todos (ADR-097). La excepción es una persona moral sin representante en el título, que firma con la
+                    e.firma de la moral.
       responses:
         '201':
           description: Sesión creada.
@@ -273,7 +504,15 @@ paths:
         required: true
         content:
           application/json:
-            schema: { $ref: './schemas/titulo-pagare.schema.json#/$defs/aval' }
+            schema:
+              type: object
+              additionalProperties: false
+              required: [firmante, avalado]
+              properties:
+                firmante: { $ref: './schemas/titulo-pagare.schema.json#/$defs/aval/properties/firmante' }
+                avalado: { $ref: './schemas/titulo-pagare.schema.json#/$defs/aval/properties/avalado' }
+                importe: { $ref: './schemas/titulo-pagare.schema.json#/$defs/aval/properties/importe' }
+                representacion: { $ref: '#/components/schemas/RepresentacionActo' }
       responses:
         '202':
           description: Aval pendiente de firma.
@@ -324,6 +563,12 @@ paths:
                 lugar:
                   type: string
                   description: Lugar del endoso. Si falta, la ley presume el domicilio del endosante.
+                representante:
+                  description: >-
+                    Quién firma por la empresa que endosa (ADR-114). Con él, la e.firma de la empresa tiene que ser la que
+                    tramitó esa persona. Sin él basta la e.firma de la empresa, y el representante queda en el certificado.
+                  $ref: './schemas/titulo-pagare.schema.json#/$defs/representante'
+                representacion: { $ref: '#/components/schemas/RepresentacionActo' }
       responses:
         '202':
           description: Endoso pendiente de firma del endosante.
@@ -389,7 +634,15 @@ paths:
       operationId: cancelarTitulo
       x-autenticacion-reciente: true
       summary: Cancelar un título
-      description: Normalmente después de `titulo.pagado`. La cancelación por resolución judicial exige adjuntar el documento.
+      description: |
+        Normalmente después de `titulo.pagado`. Por acuerdo de las partes exige el convenio en `soporte` (ADR-038).
+        Por resolución judicial no cancela: registra una solicitud (`cancelacion.solicitada`) con la resolución en
+        `soporte`, que otra persona aprueba o rechaza en `/cancelacion/revision` (ADR-039); responde 202.
+        Con la doble aprobación de la organización encendida (ADR-070), lo mismo pasa con `pago_total` y
+        `acuerdo_partes`: otra persona con `titulos:cancelar` la aprueba. Una integración (cliente de sistema) cancela
+        por pago total sin segunda aprobación si todos los pagos del título se registraron por SPEI validado contra
+        el CEP.
+        Responde 409 mientras un borrador lo sustituye (`sustitucion_en_curso`, ADR-040): primero se anula ese borrador.
       security:
         - oauth2: [titulos:cancelar]
       parameters:
@@ -409,15 +662,483 @@ paths:
                   enum: [pago_total, resolucion_judicial, acuerdo_partes]
                 referencia:
                   type: string
+                  maxLength: 200
                   description: Número de expediente o de convenio.
+                organo:
+                  type: string
+                  maxLength: 200
+                  description: Órgano jurisdiccional que dictó la resolución. Obligatorio con `resolucion_judicial`.
+                soporte:
+                  type: array
+                  maxItems: 10
+                  items: { $ref: '#/components/schemas/ReferenciaDocumento' }
+                  description: Documentos subidos con `POST /v1/documentos` por el mismo cliente.
       responses:
         '200':
           description: Título cancelado.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Titulo' }
+        '202':
+          description: Solicitud de cancelación registrada; espera la aprobación de otra persona (ADR-039, ADR-070).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Titulo' }
         '403': { $ref: '#/components/responses/Prohibido' }
         '409': { $ref: '#/components/responses/Conflicto' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/titulos/{folio}/cancelacion/revision:
+    parameters:
+      - $ref: '#/components/parameters/Folio'
+    post:
+      tags: [Pagos y cancelación]
+      operationId: revisarCancelacion
+      x-solo-persona: true
+      x-autenticacion-reciente: true
+      summary: Aprobar o rechazar una cancelación pendiente
+      description: |
+        ADR-039 y ADR-070. Sólo una persona (no un cliente de sistema), distinta de quien pidió la cancelación.
+        Por resolución judicial, con el rol de revisión jurídica; por pago total o por acuerdo de las partes, con el
+        rol de cancelar. Aprobar registra `titulo.cancelado`; rechazar registra `cancelacion.rechazada`.
+      security:
+        - oauth2: [titulos:revision-juridica]
+        - oauth2: [titulos:cancelar]
+      parameters:
+        - $ref: '#/components/parameters/TokenIdentidad'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [decision]
+              properties:
+                decision:
+                  type: string
+                  enum: [aprobar, rechazar]
+                comentario: { type: string, maxLength: 1000 }
+      responses:
+        '200':
+          description: Solicitud resuelta.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Titulo' }
+        '403': { $ref: '#/components/responses/Prohibido' }
+        '409': { $ref: '#/components/responses/Conflicto' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/titulos/{folio}/operaciones:
+    parameters:
+      - $ref: '#/components/parameters/Folio'
+    get:
+      tags: [Circulación]
+      operationId: listarOperacionesDelTitulo
+      summary: Avales y endosos del título que inició este cliente
+      description: ADR-041. Por omisión, los que esperan firma.
+      security:
+        - oauth2: [titulos:leer]
+      parameters:
+        - name: estado
+          in: query
+          schema: { type: string, enum: [pendiente_firma, registrada, cancelada], default: pendiente_firma }
+      responses:
+        '200':
+          description: Operaciones, de la más reciente a la más antigua.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [datos]
+                properties:
+                  datos:
+                    type: array
+                    items: { $ref: '#/components/schemas/Operacion' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/operaciones:
+    get:
+      tags: [Circulación]
+      operationId: listarOperaciones
+      summary: Avales y endosos que inició este cliente, en todos sus títulos
+      description: ADR-041. Por omisión, los que esperan firma. Máximo 100, de la más reciente a la más antigua.
+      security:
+        - oauth2: [titulos:leer]
+      parameters:
+        - name: estado
+          in: query
+          schema: { type: string, enum: [pendiente_firma, registrada, cancelada], default: pendiente_firma }
+        - name: tipo
+          in: query
+          schema: { type: string, enum: [aval, endoso] }
+      responses:
+        '200':
+          description: Operaciones.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [datos]
+                properties:
+                  datos:
+                    type: array
+                    items: { $ref: '#/components/schemas/Operacion' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/operaciones/resumen:
+    get:
+      tags: [Circulación]
+      operationId: resumenOperaciones
+      summary: Cuántos avales y endosos esperan firma y cuántos se registraron desde una fecha
+      description: |
+        ADR-060. Para el tablero de endosos de la consola. `desde` es una fecha y hora con zona (por ejemplo, el
+        primer día del mes en la Ciudad de México). Cuenta lo que inició este cliente. `importe_endosado` suma el
+        importe de los títulos de los endosos registrados desde esa fecha, por moneda.
+      security:
+        - oauth2: [titulos:leer]
+      parameters:
+        - name: desde
+          in: query
+          required: true
+          schema: { type: string, format: date-time }
+      responses:
+        '200':
+          description: El resumen.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ResumenOperaciones' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/lecturas:
+    post:
+      tags: [Evidencia]
+      operationId: leerConstancia
+      summary: Leer una Constancia de Situación Fiscal o una constancia de la CURP
+      description: |
+        ADR-057. Un PDF en base64, de hasta 5 MB, tal como se descarga del SAT (CSF) o de gob.mx (CURP). Titula lee su
+        texto nativo, sin OCR ni terceros, y devuelve la persona lista para el título: nombre o denominación con su
+        régimen de capital, RFC, CURP y domicilio fiscal. Una foto o un escaneo no tiene texto y responde 422.
+        Se guardan lo leído y la huella del archivo; el archivo no. Para que la persona del título quede ligada a la
+        constancia, cita la lectura en `procedencias` al crear el título (vale 30 días). `documento.liga_sat` es la
+        liga pública del SAT para confirmar la constancia, la misma de su código QR.
+      security:
+        - oauth2: [titulos:emitir]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [tipo, contenido]
+              properties:
+                tipo: { enum: [csf, constancia_curp] }
+                contenido:
+                  type: string
+                  contentEncoding: base64
+                  contentMediaType: application/pdf
+      responses:
+        '201':
+          description: Constancia leída.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Lectura' }
+        '422': { $ref: '#/components/responses/NoProcesable' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/lecturas/{lectura_id}:
+    get:
+      tags: [Evidencia]
+      operationId: obtenerLectura
+      summary: Consultar una lectura
+      description: Sólo el cliente que la pidió la ve; la de otro responde 404.
+      security:
+        - oauth2: [titulos:emitir]
+      parameters:
+        - name: lectura_id
+          in: path
+          required: true
+          schema: { type: string, pattern: '^lc_[0-9A-HJKMNP-TV-Z]{26}$' }
+      responses:
+        '200':
+          description: La lectura.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Lectura' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/lecturas-poder:
+    post:
+      tags: [Evidencia]
+      operationId: leerPoder
+      summary: Leer la escritura y la boleta de quien firma por una empresa
+      description: |
+        ADR-112. Recibe las huellas de uno o dos documentos ya subidos con `subirDocumento`, tipo `poder`: la escritura y su
+        boleta de inscripción en el Registro Público de la Propiedad y de Comercio. Pueden venir en el mismo PDF. Hacen falta
+        las dos.
+
+        Lupa, la IA de Titula, lee la escritura; la boleta con texto se lee sin IA. Titula compara las dos y contesta punto por
+        punto, con la página de cada respuesta. Lo que no se pudo confirmar queda en `revisar`. No califica las facultades: eso
+        lo hace una persona con `confirmarLecturaPoder`.
+
+        Puede tardar hasta dos minutos. La escritura se manda a un proveedor de IA; `ia` dice cuál y qué modelo.
+      security:
+        - oauth2: [titulos:emitir]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [documentos, empresa, representante, calidad]
+              properties:
+                documentos:
+                  type: array
+                  minItems: 1
+                  maxItems: 2
+                  items: { $ref: '#/components/schemas/ReferenciaDocumento' }
+                empresa:
+                  type: object
+                  additionalProperties: false
+                  required: [nombre, rfc]
+                  properties: { nombre: { type: string }, rfc: { type: string } }
+                representante:
+                  type: object
+                  additionalProperties: false
+                  required: [nombre, curp]
+                  properties: { nombre: { type: string }, curp: { type: string }, rfc: { type: string } }
+                calidad:
+                  enum: [apoderado, administrador]
+                  description: Si firma con un poder, o por ser administrador único o gerente.
+      responses:
+        '201':
+          description: Documentos leídos.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LecturaPoder' }
+        '422': { $ref: '#/components/responses/NoProcesable' }
+        default: { $ref: '#/components/responses/Error' }
+
+    get:
+      tags: [Evidencia]
+      operationId: listarLecturasPoder
+      summary: Lecturas confirmadas de una empresa que todavía se pueden citar
+      description: |
+        ADR-114. Las que tu organización confirmó y no han cumplido 30 días, de la más nueva a la más vieja (hasta 50). Sirve
+        para no leer los mismos documentos en cada pagaré, aval o endoso.
+      security:
+        - oauth2: [titulos:emitir]
+        - oauth2: [titulos:endosar]
+      parameters:
+        - name: rfc
+          in: query
+          required: true
+          schema: { type: string, maxLength: 13 }
+          description: El de la empresa que firma.
+      responses:
+        '200':
+          description: Lecturas.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [datos]
+                properties:
+                  datos:
+                    type: array
+                    items:
+                      type: object
+                      required: [vence_en, lectura]
+                      properties:
+                        vence_en: { type: string, format: date-time, description: Hasta cuándo se puede citar. }
+                        lectura: { $ref: '#/components/schemas/LecturaPoder' }
+        '422': { $ref: '#/components/responses/NoProcesable' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/lecturas-poder/{lectura_id}:
+    get:
+      tags: [Evidencia]
+      operationId: obtenerLecturaPoder
+      summary: Consultar la lectura de una escritura y su boleta
+      description: Sólo el cliente que la pidió la ve; la de otro responde 404.
+      security:
+        - oauth2: [titulos:emitir]
+      parameters:
+        - $ref: '#/components/parameters/LecturaPoderId'
+      responses:
+        '200':
+          description: La lectura.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LecturaPoder' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/lecturas-poder/{lectura_id}/confirmacion:
+    post:
+      tags: [Evidencia]
+      operationId: confirmarLecturaPoder
+      summary: Declarar que las facultades se revisaron y bastan
+      description: |
+        ADR-112. Una persona de tu organización abrió las páginas y confirma. Se hace una vez y no se edita. Si un punto dice
+        `no`, sólo quien tiene `organizacion:administrar` puede corregirlo, con su motivo: queda en la constancia. Que falte la
+        boleta no se corrige. Después cita la lectura en `representaciones` al crear el título (vale 30 días).
+      security:
+        - oauth2: [titulos:emitir]
+      parameters:
+        - $ref: '#/components/parameters/LecturaPoderId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [revisado_por, declaracion]
+              properties:
+                revisado_por: { type: string, minLength: 2, maxLength: 200 }
+                declaracion: { const: facultades_suficientes }
+                correcciones:
+                  type: array
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required: [punto, motivo]
+                    properties:
+                      punto: { type: string }
+                      motivo: { type: string, minLength: 10, maxLength: 500 }
+      responses:
+        '201':
+          description: Lectura confirmada.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LecturaPoder' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        '422': { $ref: '#/components/responses/NoProcesable' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/solicitudes-datos:
+    post:
+      tags: [Evidencia]
+      operationId: crearSolicitudDatos
+      summary: Pedir a una persona su constancia por una liga
+      description: |
+        ADR-058. Devuelve una liga (`url`) para que la persona suba ella misma su Constancia de Situación Fiscal (o, si
+        es persona física, su constancia de la CURP). Titula la lee, le muestra lo leído y sólo lo entrega cuando ella
+        lo confirma. La liga se muestra una sola vez, aquí; Titula no la envía. Vence a los 7 días (`expira_en`, hasta
+        30) y admite 5 intentos. Cuando la solicitud está `entregada`, cita su `lectura` en `procedencias` al crear el
+        título: el evento anota que los datos los entregó la persona.
+      security:
+        - oauth2: [titulos:emitir]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [tipo_persona]
+              properties:
+                tipo_persona: { enum: [fisica, moral] }
+                para:
+                  type: string
+                  maxLength: 120
+                  description: A quién se le pide, como lo verá en la página (p. ej. su nombre).
+                expira_en: { type: string, format: date-time }
+      responses:
+        '201':
+          description: Solicitud creada; la `url` sólo se devuelve aquí.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SolicitudDatos'
+                  - type: object
+                    required: [url]
+                    properties:
+                      url: { type: string, format: uri }
+        '422': { $ref: '#/components/responses/NoProcesable' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/solicitudes-datos/{solicitud_id}:
+    get:
+      tags: [Evidencia]
+      operationId: obtenerSolicitudDatos
+      summary: Consultar una solicitud de datos
+      description: Sólo el cliente que la creó la ve. Si está `entregada`, trae la lectura que la persona confirmó.
+      security:
+        - oauth2: [titulos:emitir]
+      parameters:
+        - name: solicitud_id
+          in: path
+          required: true
+          schema: { type: string, pattern: '^sd_[0-9A-HJKMNP-TV-Z]{26}$' }
+      responses:
+        '200':
+          description: La solicitud.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SolicitudDatos' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/documentos:
+    post:
+      tags: [Evidencia]
+      operationId: subirDocumento
+      summary: Subir un documento de soporte
+      description: |
+        ADR-038. Un PDF en base64, de hasta 10 MB: el poder de un representante, el convenio o la resolución de una
+        cancelación. Queda guardado para el cliente que lo sube y sólo ese cliente puede citarlo por su huella.
+
+        ADR-109. Responde 422 si el PDF puede hacer algo al abrirse (programas, archivos adentro, formularios que
+        envían datos) o si está protegido de forma que no se puede revisar. El detalle dice qué encontró.
+
+        ADR-110. Después pasa por un antivirus: 422 si encuentra algo peligroso o si el archivo es demasiado complejo para
+        revisarlo completo; 503 si el antivirus no contesta. En ningún caso se guarda. Con 503, repite la solicitud un
+        minuto después con la misma llave de idempotencia. La primera subida tras un rato puede tardar unos 15 segundos.
+      security:
+        - oauth2: [titulos:emitir]
+        - oauth2: [titulos:cancelar]
+        - oauth2: [oficios:atender]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [tipo, contenido]
+              properties:
+                tipo: { $ref: '#/components/schemas/TipoDocumento' }
+                nombre:
+                  type: string
+                  maxLength: 200
+                  description: Nombre del archivo. Se guarda con el documento; no va a los eventos.
+                contenido:
+                  type: string
+                  contentEncoding: base64
+                  contentMediaType: application/pdf
+      responses:
+        '201':
+          description: Documento guardado.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Documento' }
+        '422': { $ref: '#/components/responses/NoProcesable' }
         default: { $ref: '#/components/responses/Error' }
 
   /v1/titulos/{folio}/eventos:
@@ -475,6 +1196,38 @@ paths:
               schema: { $ref: '#/components/schemas/Problema' }
         default: { $ref: '#/components/responses/Error' }
 
+  /v1/lotes:
+    get:
+      tags: [Evidencia]
+      operationId: listarLotes
+      summary: Lotes cerrados y el estado de sus anclajes
+      description: |
+        Los lotes en que Titula agrupa los eventos del registro, del más nuevo al más viejo, con su huella, su raíz y
+        sus anclajes: sello de tiempo de un PSC y cadena pública, y si ya se confirmaron (ADR-046). Un lote mezcla
+        eventos de varias organizaciones, pero sólo trae huellas y conteos.
+      security:
+        - oauth2: [titulos:leer]
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - name: limite
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        '200':
+          description: Página de lotes.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [datos]
+                properties:
+                  datos:
+                    type: array
+                    items: { $ref: '#/components/schemas/Lote' }
+                  siguiente_cursor:
+                    type: [string, 'null']
+        default: { $ref: '#/components/responses/Error' }
+
   /v1/titulos/{folio}/expediente:
     parameters:
       - $ref: '#/components/parameters/Folio'
@@ -494,6 +1247,59 @@ paths:
               schema: { type: string, contentMediaType: application/zip }
         default: { $ref: '#/components/responses/Error' }
 
+  /v1/titulos/{folio}/adeudo:
+    parameters:
+      - $ref: '#/components/parameters/Folio'
+      - $ref: '#/components/parameters/FechaAdeudo'
+    get:
+      tags: [Evidencia]
+      operationId: obtenerAdeudo
+      summary: Cuánto se debe de un título vencido y con qué se cuenta para demandarlo
+      description: |
+        Sólo títulos vencidos y con saldo, para el tenedor, su procurador o el acreedor en garantía (ADR-081). No cambia
+        el título. Aplica los pagos en este orden: moratorios, ordinarios, comisiones (cada uno con sus impuestos) y
+        principal. Por eso el principal puede ser distinto de `saldo` del título, que resta cada pago completo. Los
+        conceptos que el pagaré no pacta van en cero.
+      security:
+        - oauth2: [titulos:leer]
+      responses:
+        '200':
+          description: Adeudo a la fecha.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Adeudo' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        '409': { $ref: '#/components/responses/Conflicto' }
+        '422': { $ref: '#/components/responses/NoProcesable' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/titulos/{folio}/paquete-demanda:
+    parameters:
+      - $ref: '#/components/parameters/Folio'
+      - $ref: '#/components/parameters/FechaAdeudo'
+    get:
+      tags: [Evidencia]
+      operationId: descargarPaqueteDemanda
+      summary: Expediente y ficha de hechos para el abogado que demanda
+      description: |
+        El mismo ZIP de `descargarExpediente` más dos PDF. `0 ficha para la demanda` es un documento de trabajo del
+        abogado, con las partes, los hechos y observaciones (ADR-081): no se presenta. `0 liquidacion del pagare` es
+        sólo el cálculo de lo que se debe, para que la parte actora lo suscriba y lo anexe a la demanda (ADR-090). No trae el código de consulta judicial: ése se crea aparte y se muestra una sola
+        vez. Mientras la ficha esté en revisión legal, sólo responde en el sandbox; en producción da 409.
+      security:
+        - oauth2: [titulos:leer]
+      responses:
+        '200':
+          description: Paquete.
+          content:
+            application/zip:
+              schema: { type: string, contentMediaType: application/zip }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        '409': { $ref: '#/components/responses/Conflicto' }
+        '422': { $ref: '#/components/responses/NoProcesable' }
+        default: { $ref: '#/components/responses/Error' }
+
   /v1/titulos/{folio}/documento:
     parameters:
       - $ref: '#/components/parameters/Folio'
@@ -509,6 +1315,28 @@ paths:
           content:
             application/pdf:
               schema: { type: string, contentMediaType: application/pdf }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/titulos/{folio}/constancia-cierre:
+    parameters:
+      - $ref: '#/components/parameters/Folio'
+    get:
+      tags: [Evidencia]
+      operationId: descargarConstanciaCierre
+      summary: Constancia de cierre de un título cancelado
+      description: |
+        PDF/A-3b firmado por el registro con el motivo, las fechas, el último tenedor y las huellas del pagaré, del cierre
+        y del PDF sellado (ADR-091, `cierre.md`). Sus datos van adjuntos como `constancia.json`. 409 si el título no está
+        cancelado o si todavía no hay sello. En revisión legal: sólo sale en el sandbox.
+      security:
+        - oauth2: [titulos:leer]
+      responses:
+        '200':
+          description: Constancia de cierre.
+          content:
+            application/pdf:
+              schema: { type: string, contentMediaType: application/pdf }
+        '409': { $ref: '#/components/responses/Conflicto' }
         default: { $ref: '#/components/responses/Error' }
 
   /v1/titulos/{folio}/consultas-judiciales:
@@ -583,6 +1411,7 @@ paths:
       description: Sólo quien lo habilitó. Queda registrado; desde ese momento el código responde 410.
       security:
         - oauth2: [titulos:consulta-judicial]
+        - oauth2: [oficios:atender]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
@@ -600,6 +1429,216 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ConsultaJudicial' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        '409': { $ref: '#/components/responses/Conflicto' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/consultas-judiciales:
+    get:
+      tags: [Consulta judicial]
+      operationId: listarConsultasJudicialesDeLaOrganizacion
+      summary: Códigos de consulta judicial que habilitó la organización
+      description: |
+        Todos los códigos que habilitó el cliente del token, en todos sus títulos, del más reciente al más antiguo
+        (ADR-046). Nunca incluye el código: Titula sólo guarda su huella. Para ver también los que habilitaron otras
+        partes de un título, usa la lista por título.
+        Con `estado`, una página puede traer menos de `limite` aunque haya más: sigue pidiendo mientras
+        `siguiente_cursor` no sea nulo.
+      security:
+        - oauth2: [titulos:leer]
+      parameters:
+        - name: estado
+          in: query
+          schema:
+            type: string
+            enum: [vigente, vencida, revocada]
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limite'
+      responses:
+        '200':
+          description: Página de códigos.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [datos]
+                properties:
+                  datos:
+                    type: array
+                    items: { $ref: '#/components/schemas/ConsultaJudicial' }
+                  siguiente_cursor:
+                    type: [string, 'null']
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/oficios-judiciales:
+    get:
+      tags: [Oficios judiciales]
+      operationId: listarOficiosJudiciales
+      x-solo-persona: true
+      summary: Oficios recibidos
+      description: Los últimos 200, del más reciente al más antiguo.
+      security:
+        - oauth2: [oficios:atender]
+      responses:
+        '200':
+          description: Oficios.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [datos]
+                properties:
+                  datos:
+                    type: array
+                    items: { $ref: '#/components/schemas/OficioJudicial' }
+        default: { $ref: '#/components/responses/Error' }
+    post:
+      tags: [Oficios judiciales]
+      operationId: registrarOficioJudicial
+      x-solo-persona: true
+      summary: Registrar un oficio
+      description: |
+        Antes se sube el oficio con `POST /v1/documentos`, tipo `oficio_judicial`. No abre nada: la consulta nace
+        cuando otra persona lo aprueba.
+      security:
+        - oauth2: [oficios:atender]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/OficioJudicialEntrada' }
+      responses:
+        '201':
+          description: Oficio registrado, pendiente de resolver.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OficioJudicial' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        '409': { $ref: '#/components/responses/Conflicto' }
+        '422': { $ref: '#/components/responses/NoProcesable' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/oficios-judiciales/titulos/{folio}:
+    parameters:
+      - $ref: '#/components/parameters/Folio'
+    get:
+      tags: [Oficios judiciales]
+      operationId: obtenerTituloParaOficio
+      x-solo-persona: true
+      summary: Comprobar el folio que cita un oficio
+      description: Lo justo para saber si es el pagaré correcto, antes de registrar el oficio (ADR-106). Queda en la bitácora de seguridad.
+      security:
+        - oauth2: [oficios:atender]
+      responses:
+        '200':
+          description: Resumen del pagaré.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TituloParaOficio' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        '409': { $ref: '#/components/responses/Conflicto' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/oficios-judiciales/{oficio_id}/documento:
+    parameters:
+      - name: oficio_id
+        in: path
+        required: true
+        schema: { type: string, pattern: '^of_[0-9A-HJKMNP-TV-Z]{26}$' }
+    get:
+      tags: [Oficios judiciales]
+      operationId: descargarOficioJudicial
+      x-solo-persona: true
+      summary: El original del oficio
+      description: |
+        ADR-111. Para leerlo basta `verPaginaOficioJudicial`. El original es la prueba, y queda anotado quién lo descargó.
+        Responde 409 si el antivirus lo marcó como peligroso después de que se subió.
+      security:
+        - oauth2: [oficios:atender]
+      responses:
+        '200':
+          description: PDF.
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/oficios-judiciales/{oficio_id}/paginas/{pagina}:
+    parameters:
+      - name: oficio_id
+        in: path
+        required: true
+        schema: { type: string, pattern: '^of_[0-9A-HJKMNP-TV-Z]{26}$' }
+      - name: pagina
+        in: path
+        required: true
+        description: Desde 1.
+        schema: { type: integer, minimum: 1 }
+    get:
+      tags: [Oficios judiciales]
+      operationId: verPaginaOficioJudicial
+      x-solo-persona: true
+      summary: Una página del oficio como imagen
+      description: |
+        ADR-111. La copia para leer: la dibuja un servicio aislado y no se guarda. 404 si no existe esa página, 409 si el
+        antivirus marcó el archivo como peligroso, 422 si el PDF no se puede dibujar y 503 si el servicio no contesta.
+      security:
+        - oauth2: [oficios:atender]
+      responses:
+        '200':
+          description: La página.
+          headers:
+            Titula-Paginas:
+              description: Cuántas páginas tiene el oficio.
+              schema: { type: integer }
+          content:
+            image/jpeg:
+              schema: { type: string, format: binary }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        '409': { $ref: '#/components/responses/Conflicto' }
+        '422': { $ref: '#/components/responses/NoProcesable' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/oficios-judiciales/{oficio_id}/resolucion:
+    parameters:
+      - name: oficio_id
+        in: path
+        required: true
+        schema: { type: string, pattern: '^of_[0-9A-HJKMNP-TV-Z]{26}$' }
+    post:
+      tags: [Oficios judiciales]
+      operationId: resolverOficioJudicial
+      x-solo-persona: true
+      x-autenticacion-reciente: true
+      summary: Aprobar o rechazar un oficio
+      description: |
+        Lo hace una persona distinta de la que lo registró. Al aprobar se crea un código de consulta judicial y se
+        muestra sólo en esta respuesta (y en su repetición por Idempotency-Key).
+      security:
+        - oauth2: [oficios:atender]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/TokenIdentidad'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [decision]
+              properties:
+                decision: { type: string, enum: [aprobar, rechazar] }
+                motivo: { type: string, maxLength: 500, description: Obligatorio al rechazar. }
+      responses:
+        '200':
+          description: Oficio resuelto.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OficioJudicial' }
         '404': { $ref: '#/components/responses/NoEncontrado' }
         '409': { $ref: '#/components/responses/Conflicto' }
         default: { $ref: '#/components/responses/Error' }
@@ -653,6 +1692,1141 @@ paths:
           description: No había eventos nuevos; no se cerró lote.
         default: { $ref: '#/components/responses/Error' }
 
+  /v1/organizacion/personas:
+    get:
+      tags: [Organización]
+      operationId: listarPersonas
+      x-solo-persona: true
+      summary: Personas de la organización y sus roles
+      description: |
+        Las personas de la organización de quien llama, con sus roles en Titula y su estado: `activa` (tiene al
+        menos un rol), `sin_acceso` (la cuenta existe y no tiene roles), `invitacion_pendiente` (todavía no activa
+        su cuenta), `inactiva` (bloqueada o desactivada en el servidor de autorización) o `restableciendo` (alguien
+        restableció su acceso y todavía no crea el nuevo, ADR-102). Sólo personas: una
+        cuenta de servicio recibe 403 (ADR-047).
+      security:
+        - oauth2: [organizacion:administrar]
+      responses:
+        '200':
+          description: Personas y los roles que la consola puede dar.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [datos, roles_asignables]
+                properties:
+                  datos:
+                    type: array
+                    items: { $ref: '#/components/schemas/Persona' }
+                  roles_asignables:
+                    type: array
+                    description: Los roles que esta organización puede dar desde la consola. No incluye `titulos.revision-juridica`.
+                    items: { type: string }
+        default: { $ref: '#/components/responses/Error' }
+    post:
+      tags: [Organización]
+      operationId: invitarPersona
+      x-solo-persona: true
+      x-autenticacion-reciente: true
+      summary: Invitar a una persona
+      description: |
+        Crea la cuenta en la organización de quien llama, le da los roles y le manda el correo para activarla. La
+        organización la fija Titula, no el cuerpo de la petición. No se puede dar `titulos.revision-juridica`.
+        Si el correo ya tiene cuenta en el servidor de autorización responde 409.
+      security:
+        - oauth2: [organizacion:administrar]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/TokenIdentidad'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [nombre, apellidos, correo, roles]
+              properties:
+                nombre: { type: string, minLength: 1, maxLength: 100 }
+                apellidos: { type: string, minLength: 1, maxLength: 100 }
+                correo: { type: string, format: email, maxLength: 254 }
+                roles:
+                  type: array
+                  minItems: 1
+                  uniqueItems: true
+                  items: { type: string }
+      responses:
+        '201':
+          description: Invitación enviada.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Persona' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/organizacion/personas/{persona_id}/roles:
+    parameters:
+      - name: persona_id
+        in: path
+        required: true
+        description: El `sub` de la persona en el servidor de autorización.
+        schema: { type: string, pattern: '^[A-Za-z0-9_-]{1,64}$' }
+    put:
+      tags: [Organización]
+      operationId: cambiarRolesPersona
+      x-solo-persona: true
+      x-autenticacion-reciente: true
+      summary: Reemplazar los roles de una persona
+      description: |
+        Deja exactamente los roles indicados. `titulos.revision-juridica` no se da ni se quita aquí: si la persona
+        ya lo tenía, se conserva. Nadie se quita a sí mismo `organizacion.administrar`, y la organización no puede
+        quedarse sin administrador (409). Una persona de otra organización responde 404.
+      security:
+        - oauth2: [organizacion:administrar]
+      parameters:
+        - $ref: '#/components/parameters/TokenIdentidad'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [roles]
+              properties:
+                roles:
+                  type: array
+                  uniqueItems: true
+                  items: { type: string }
+      responses:
+        '200':
+          description: Roles actualizados.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Persona' }
+        default: { $ref: '#/components/responses/Error' }
+    delete:
+      tags: [Organización]
+      operationId: quitarAccesoPersona
+      x-solo-persona: true
+      x-autenticacion-reciente: true
+      summary: Quitar el acceso de una persona
+      description: |
+        Quita todos los roles que la consola puede quitar. La cuenta sigue y se le puede volver a dar acceso; sólo
+        se conserva `titulos.revision-juridica` si lo tenía. Mismas reglas de administración que al cambiar roles.
+      security:
+        - oauth2: [organizacion:administrar]
+      parameters:
+        - $ref: '#/components/parameters/TokenIdentidad'
+      responses:
+        '200':
+          description: Acceso quitado.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Persona' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/organizacion/personas/{persona_id}/restablecimiento:
+    parameters:
+      - name: persona_id
+        in: path
+        required: true
+        description: El `sub` de la persona en el servidor de autorización.
+        schema: { type: string, pattern: '^[A-Za-z0-9_-]{1,64}$' }
+    post:
+      tags: [Organización]
+      operationId: restablecerAccesoPersona
+      x-solo-persona: true
+      x-autenticacion-reciente: true
+      summary: Restablecer el acceso de quien perdió su segundo factor
+      description: |
+        Deja de servir su contraseña, se borran sus factores y se cierran sus sesiones; los tokens que ya tenía se
+        rechazan. Le llega un enlace, que vence en una hora, para crear otra contraseña y otro segundo factor. Sus
+        roles no cambian. Las demás personas que administran la organización reciben un aviso. Repetir la llamada
+        manda un enlace nuevo. No sirve para uno mismo ni para una invitación sin aceptar (409).
+      security:
+        - oauth2: [organizacion:administrar]
+      parameters:
+        - $ref: '#/components/parameters/TokenIdentidad'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [hable_con_la_persona]
+              properties:
+                hable_con_la_persona:
+                  const: true
+                  description: Quien llama declara que habló con la persona, por teléfono o en persona, y que se lo pidió. Queda en la bitácora.
+      responses:
+        '200':
+          description: Acceso restablecido y enlace enviado.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Persona' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/mi-acceso:
+    get:
+      tags: [Organización]
+      operationId: obtenerMiAcceso
+      x-solo-persona: true
+      summary: Mis formas de entrar y mis sesiones
+      description: Lo de quien hace la consulta y de nadie más. Cualquier persona, sin importar sus roles; una cuenta de servicio recibe 403 (ADR-102).
+      parameters:
+        - $ref: '#/components/parameters/TokenIdentidad'
+      responses:
+        '200':
+          description: Mi acceso.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MiAcceso' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/mi-acceso/formas/{forma_id}:
+    delete:
+      tags: [Organización]
+      operationId: quitarFormaDeAcceso
+      x-solo-persona: true
+      x-autenticacion-reciente: true
+      summary: Quitar una de mis formas de confirmar que soy yo
+      description: Agregar una se hace en Titula ID. La última no se puede quitar (409).
+      parameters:
+        - name: forma_id
+          in: path
+          required: true
+          schema: { type: string, pattern: '^[A-Za-z0-9_-]{1,64}$' }
+        - $ref: '#/components/parameters/TokenIdentidad'
+      responses:
+        '200':
+          description: Quitada.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MiAcceso' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/mi-acceso/cierre-sesiones:
+    post:
+      tags: [Organización]
+      operationId: cerrarMisOtrasSesiones
+      x-solo-persona: true
+      summary: Cerrar mis demás sesiones
+      description: |
+        Cierra todas menos la de esta llamada, que se reconoce por el ID token; sin él responde 409. Un equipo que ya
+        tenía la consola abierta puede seguir consultando hasta que venza su token, una hora como máximo.
+      parameters:
+        - $ref: '#/components/parameters/TokenIdentidad'
+      responses:
+        '200':
+          description: Cerradas.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MiAcceso' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/acceso/ayuda:
+    post:
+      tags: [Organización]
+      operationId: pedirAyudaConMiAcceso
+      summary: Pedir ayuda por haber perdido el segundo factor
+      description: |
+        Pública. Si el correo tiene cuenta, le escribe a su dueño quién puede restablecer su acceso y avisa a quienes
+        administran su organización. La respuesta es siempre la misma y tarda lo mismo, tenga cuenta o no. No cambia
+        ningún acceso.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [correo]
+              properties:
+                correo: { type: string, format: email, maxLength: 254 }
+      responses:
+        '202':
+          description: Recibido. No dice si el correo tiene cuenta.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [recibido]
+                properties:
+                  recibido: { const: true }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/recuperaciones/{token}:
+    get:
+      tags: [Organización]
+      operationId: obtenerRecuperacion
+      summary: En qué va la recuperación del acceso de la única persona que administra
+      description: |
+        ADR-103. La liga llega por correo después de `pedirAyudaConMiAcceso`, sólo si nadie más administra la organización y la
+        identidad de esa persona se verificó al contratar.
+      security: []
+      parameters:
+        - name: token
+          in: path
+          required: true
+          description: El de la liga que llegó por correo. Trátalo como un secreto.
+          schema: { type: string }
+      responses:
+        '200':
+          description: Estado.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Recuperacion' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        '409': { $ref: '#/components/responses/Conflicto' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/recuperaciones/{token}/identidad:
+    post:
+      tags: [Organización]
+      operationId: verificarIdentidadRecuperacion
+      summary: Verificar la identidad para recuperar el acceso
+      description: |
+        Manda a la persona a `url`. Tiene que ser la misma CURP que se verificó al contratar. Al confirmarse empiezan 24 horas
+        de espera, y se avisa a su correo y al del representante legal; cualquiera de los dos puede detenerla.
+      security: []
+      parameters:
+        - name: token
+          in: path
+          required: true
+          description: El de la liga que llegó por correo. Trátalo como un secreto.
+          schema: { type: string }
+      responses:
+        '200':
+          description: Con la dirección para verificarse.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Recuperacion' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        '409': { $ref: '#/components/responses/Conflicto' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/recuperaciones/{token}/acceso:
+    post:
+      tags: [Organización]
+      operationId: terminarRecuperacion
+      summary: Crear el nuevo acceso, pasadas las 24 horas
+      description: |
+        Inutiliza la contraseña, las sesiones y los segundos factores anteriores, y devuelve la página de Titula ID donde se crea
+        lo nuevo. Se puede repetir durante una hora.
+      security: []
+      parameters:
+        - name: token
+          in: path
+          required: true
+          description: El de la liga que llegó por correo. Trátalo como un secreto.
+          schema: { type: string }
+      responses:
+        '200':
+          description: Página de Titula ID; vence en una hora.
+          content:
+            application/json:
+              schema: { type: object, required: [url], properties: { url: { type: string, format: uri } } }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        '409': { $ref: '#/components/responses/Conflicto' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/recuperaciones/{token}/detencion:
+    post:
+      tags: [Organización]
+      operationId: detenerRecuperacion
+      summary: Detener la recuperación
+      description: Con el secreto del aviso de espera, que sólo sirve para esto. Detiene todas las que esa persona tenga abiertas.
+      security: []
+      parameters:
+        - name: token
+          in: path
+          required: true
+          description: El de la liga para detener, que llega a la persona y al representante legal.
+          schema: { type: string }
+      responses:
+        '200':
+          description: Detenida. El acceso queda como estaba.
+          content:
+            application/json:
+              schema: { type: object, required: [estado], properties: { estado: { const: detenida } } }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        '409': { $ref: '#/components/responses/Conflicto' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/organizacion/politicas:
+    get:
+      tags: [Organización]
+      operationId: obtenerPoliticas
+      summary: Políticas de control de la organización
+      description: |
+        ADR-070 y ADR-097. La doble aprobación de cancelaciones y la verificación de identidad de todos los firmantes: si
+        están activas, quién las cambió por última vez y cuándo.
+      security:
+        - oauth2: [titulos:leer]
+      responses:
+        '200':
+          description: Las políticas vigentes.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PoliticasOrganizacion' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/organizacion/politicas/doble-aprobacion:
+    put:
+      tags: [Organización]
+      operationId: cambiarDobleAprobacion
+      x-solo-persona: true
+      x-autenticacion-reciente: true
+      summary: Encender o apagar la doble aprobación de cancelaciones
+      description: |
+        ADR-070. Sólo una persona con `organizacion:administrar` y autenticación reciente. Apagarla exige un motivo.
+        El cambio queda en una bitácora de solo agregar y en la bitácora de seguridad. No afecta a las cancelaciones
+        por resolución judicial: ésas siempre las revisa otra persona (ADR-039).
+      security:
+        - oauth2: [organizacion:administrar]
+      parameters:
+        - $ref: '#/components/parameters/TokenIdentidad'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [activa]
+              properties:
+                activa: { type: boolean }
+                motivo:
+                  type: string
+                  minLength: 1
+                  maxLength: 500
+                  description: Obligatorio al apagarla.
+      responses:
+        '200':
+          description: Política cambiada (o ya estaba así).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PoliticasOrganizacion' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/organizacion/politicas/verificar-identidad:
+    put:
+      tags: [Organización]
+      operationId: cambiarVerificarIdentidad
+      x-solo-persona: true
+      x-autenticacion-reciente: true
+      summary: Verificar o no la identidad de todos los firmantes
+      description: |
+        ADR-097. Con la política activa, toda liga de firma que pida la organización verifica la identidad de quien
+        firma, aunque `verificar_identidad` llegue en `false`; y crear un título exige la CURP de cada persona física que
+        firma. No cambia las ligas ya entregadas. Cada verificación aprobada cuenta en el consumo de la organización.
+      security:
+        - oauth2: [organizacion:administrar]
+      parameters:
+        - $ref: '#/components/parameters/TokenIdentidad'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [activa]
+              properties:
+                activa: { type: boolean }
+                motivo: { type: string, minLength: 1, maxLength: 500 }
+      responses:
+        '200':
+          description: Política cambiada (o ya estaba así).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PoliticasOrganizacion' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/organizacion/plan:
+    get:
+      tags: [Organización]
+      operationId: obtenerPlan
+      summary: El plan de la organización y lo que incluye
+      description: |
+        ADR-096. `plan` es null si la organización no tiene uno: así trabajan el sandbox y quien sólo recibe endosos.
+        Un límite en null es sin límite. Lo que tu plan no incluye responde 403 con `type` terminado en `/plan`.
+      security:
+        - oauth2: [titulos:leer]
+      responses:
+        '200':
+          description: Plan vigente.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PlanOrganizacion' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/organizacion/consumo:
+    get:
+      tags: [Organización]
+      operationId: obtenerConsumo
+      summary: Lo que usó la organización en un mes y lo que se cobra aparte
+      description: |
+        ADR-096. Se calcula cada vez de los eventos del registro, por mes calendario de la Ciudad de México. Un título
+        cuenta cuando se emite, no cuando se crea. Primero se toma de los incluidos en el plan, luego del paquete que
+        vence antes y al final como adicional. Los importes van en pesos, sin IVA, y no incluyen la suscripción.
+      security:
+        - oauth2: [organizacion:administrar]
+      parameters:
+        - name: mes
+          in: query
+          description: Mes como `AAAA-MM`. Sin él, el mes en curso.
+          schema: { type: string, pattern: '^20[0-9]{2}-(0[1-9]|1[0-2])$' }
+      responses:
+        '200':
+          description: Consumo del mes.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ConsumoOrganizacion' }
+        '422': { $ref: '#/components/responses/NoProcesable' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/organizacion/consumo/detalle:
+    get:
+      tags: [Organización]
+      operationId: obtenerDetalleConsumo
+      summary: El consumo de un mes, folio por folio
+      description: ADR-096. Con esto se comprueba cada cargo de `obtenerConsumo`.
+      security:
+        - oauth2: [organizacion:administrar]
+      parameters:
+        - name: mes
+          in: query
+          description: Mes como `AAAA-MM`. Sin él, el mes en curso.
+          schema: { type: string, pattern: '^20[0-9]{2}-(0[1-9]|1[0-2])$' }
+      responses:
+        '200':
+          description: Lo que contó en el mes, del más viejo al más nuevo.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [mes, moneda, datos]
+                properties:
+                  mes: { type: string }
+                  moneda: { const: MXN }
+                  datos:
+                    type: array
+                    items:
+                      type: object
+                      required: [concepto, folio, ocurrido_en, precio]
+                      properties:
+                        concepto:
+                          enum: [titulo_incluido, titulo_paquete, titulo_adicional, titulo_sin_plan,
+                                 identidad_verificada, endoso_o_aval]
+                        folio: { type: string }
+                        ocurrido_en: { type: string, format: date-time }
+                        precio: { type: [string, 'null'], description: Null si no se cobra aparte. }
+        '422': { $ref: '#/components/responses/NoProcesable' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/planes:
+    get:
+      tags: [Organización]
+      operationId: listarPlanes
+      summary: Planes y paquetes en venta
+      description: |
+        ADR-096. Precios en pesos, sin IVA. Los paquetes vienen con el precio de tu plan; sin plan la lista va vacía.
+        Con `propuesta` en true los precios todavía pueden cambiar.
+      security:
+        - oauth2: [organizacion:administrar]
+      responses:
+        '200':
+          description: Catálogo.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [moneda, propuesta, planes, paquetes, vigencia_paquete_meses]
+                properties:
+                  moneda: { const: MXN }
+                  propuesta: { type: boolean }
+                  planes:
+                    type: array
+                    items:
+                      type: object
+                      required: [plan, nombre, precio_mensual, titulos, titulo_adicional, identidad, endoso_o_aval,
+                                 personas, plantillas, marca, api]
+                      properties:
+                        plan: { type: string }
+                        nombre: { type: string }
+                        precio_mensual: { type: string }
+                        titulos: { type: [integer, 'null'] }
+                        titulo_adicional: { type: string }
+                        identidad: { type: string }
+                        endoso_o_aval: { type: string }
+                        personas: { type: [integer, 'null'] }
+                        plantillas: { type: [integer, 'null'] }
+                        marca: { type: boolean }
+                        api: { type: boolean }
+                  paquetes:
+                    type: array
+                    items:
+                      type: object
+                      required: [titulos, precio_unitario, precio]
+                      properties:
+                        titulos: { type: integer, minimum: 1 }
+                        precio_unitario: { type: string }
+                        precio: { type: string }
+                  vigencia_paquete_meses: { type: integer, minimum: 1 }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/organizacion/tope-gasto:
+    put:
+      tags: [Organización]
+      operationId: ponerTopeGasto
+      x-solo-persona: true
+      x-autenticacion-reciente: true
+      summary: Poner o quitar el tope mensual para títulos adicionales
+      description: |
+        ADR-096. Sólo una persona. Al llegar al tope no se crean pagarés nuevos; los que ya están en firma terminan, y
+        por eso cuentan desde que se crean. Con `0.00` nunca se emite un título adicional. Con null se quita el tope.
+      security:
+        - oauth2: [organizacion:administrar]
+      parameters:
+        - $ref: '#/components/parameters/TokenIdentidad'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [tope]
+              properties:
+                tope: { type: [string, 'null'], pattern: '^(0|[1-9][0-9]{0,8})\.[0-9]{2}$' }
+      responses:
+        '200':
+          description: Tope vigente.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TopeGasto' }
+        '422': { $ref: '#/components/responses/NoProcesable' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/contratacion/oferta:
+    get:
+      tags: [Contratación]
+      operationId: obtenerOferta
+      summary: Los planes para quien todavía no es cliente
+      description: ADR-098. Pública. Precios en pesos, sin IVA. Con `disponible` en false todavía no se contrata en línea en ese ambiente.
+      security: []
+      responses:
+        '200':
+          description: Oferta.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [disponible, moneda, propuesta, iva, planes]
+                properties:
+                  disponible: { type: boolean }
+                  moneda: { const: MXN }
+                  propuesta: { type: boolean, description: Los precios todavía pueden cambiar. }
+                  iva: { type: string, description: Tasa, como 0.16. }
+                  planes:
+                    type: array
+                    items: { type: object }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/contrataciones:
+    post:
+      tags: [Contratación]
+      operationId: crearContratacion
+      summary: Empezar a contratar
+      description: |
+        ADR-098. Pública, con un tope de contrataciones nuevas por día (429). El `token` sólo viene en esta respuesta y vale
+        30 días. Los pasos son empresa, contrato y pago; `paso` dice cuál sigue.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [plan, nombre, correo]
+              properties:
+                plan: { enum: [inicio, profesional, institucional] }
+                nombre: { type: string, minLength: 3, maxLength: 120 }
+                correo: { type: string, format: email }
+      responses:
+        '201':
+          description: Contratación abierta.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Contratacion'
+                  - type: object
+                    required: [token]
+                    properties:
+                      token: { type: string }
+        '429': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/NoProcesable' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/contrataciones/{token}:
+    get:
+      tags: [Contratación]
+      operationId: obtenerContratacion
+      summary: En qué va una contratación
+      security: []
+      parameters:
+        - name: token
+          in: path
+          required: true
+          description: El que devolvió `crearContratacion`. Es la llave de esta contratación; trátalo como un secreto.
+          schema: { type: string }
+      responses:
+        '200':
+          description: Contratación.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Contratacion' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/contrataciones/{token}/plan:
+    put:
+      tags: [Contratación]
+      operationId: cambiarPlanContratacion
+      summary: Elegir otro plan antes de firmar
+      security: []
+      parameters:
+        - name: token
+          in: path
+          required: true
+          description: El que devolvió `crearContratacion`. Es la llave de esta contratación; trátalo como un secreto.
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [plan]
+              properties:
+                plan: { enum: [inicio, profesional, institucional] }
+      responses:
+        '200':
+          description: Contratación con el plan nuevo.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Contratacion' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        '422': { $ref: '#/components/responses/NoProcesable' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/contrataciones/{token}/empresa:
+    put:
+      tags: [Contratación]
+      operationId: ponerEmpresaContratacion
+      summary: Decir qué empresa contrata, con su constancia fiscal
+      description: |
+        ADR-098. Se leen el nombre, el RFC y el código postal; el PDF no se guarda. Que la empresa contrata de verdad lo
+        prueba después su e.firma. En el sandbox sólo se acepta `ejemplo: true`: ahí no entran datos reales.
+      security: []
+      parameters:
+        - name: token
+          in: path
+          required: true
+          description: El que devolvió `crearContratacion`. Es la llave de esta contratación; trátalo como un secreto.
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                contenido: { type: string, description: 'Constancia de Situación Fiscal en PDF, en base64.' }
+                ejemplo: { type: boolean, description: Sólo en el sandbox. }
+      responses:
+        '200':
+          description: Contratación con su empresa. `contrato.url` es la página donde se firma.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Contratacion' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        '422': { $ref: '#/components/responses/NoProcesable' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/contrataciones/{token}/correo:
+    put:
+      tags: [Contratación]
+      operationId: cambiarCorreoContratacion
+      summary: Dar otro correo para la invitación
+      description: |
+        ADR-101. Sólo cuando `cuenta` es `correo_con_cuenta`; en otro caso responde 409.
+      security: []
+      parameters:
+        - name: token
+          in: path
+          required: true
+          description: El que devolvió `crearContratacion`. Es la llave de esta contratación; trátalo como un secreto.
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [correo]
+              properties:
+                correo: { type: string, format: email }
+      responses:
+        '200':
+          description: Contratación con el correo nuevo. La cuenta se vuelve a preparar.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Contratacion' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/NoProcesable' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/contrataciones/{token}/identidad:
+    post:
+      tags: [Contratación]
+      operationId: verificarIdentidadContratacion
+      summary: Verificar la identidad de quien va a administrar la cuenta
+      description: |
+        ADR-103 y ADR-104. Exige el contrato firmado. Manda a la persona a `identidad.url`; al volver, `obtenerContratacion` dice cómo
+        salió. Su CURP queda para comprobar que es la misma persona si un día pierde su acceso y nadie más administra. A
+        `correo_representante` se le avisa si alguien lo intenta recuperar, para que pueda detenerlo. En el sandbox no se
+        manda `curp`: la identidad es de ejemplo.
+
+        El nombre de la contratación tiene que ser el de su identificación. Basta con un nombre y un apellido, en cualquier
+        orden, pero sin diminutivos. Si no coincide, `identidad.nombre_distinto` es `true`: corrígelo con `nombre` en el
+        siguiente intento.
+      security: []
+      parameters:
+        - name: token
+          in: path
+          required: true
+          description: El que devolvió `crearContratacion`. Es la llave de esta contratación; trátalo como un secreto.
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [correo_representante]
+              properties:
+                curp: { type: string, description: Obligatoria en producción. }
+                nombre: { type: string, minLength: 3, maxLength: 120, description: Sólo para corregir el que diste al contratar. }
+                correo_representante: { type: string, format: email, description: Del representante legal que firmó. Puede ser el mismo. }
+      responses:
+        '200':
+          description: Contratación con la verificación abierta.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Contratacion' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        '409': { $ref: '#/components/responses/Conflicto' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/contrataciones/{token}/cobro:
+    post:
+      tags: [Contratación]
+      operationId: pagarContratacion
+      summary: Pedir el cobro del primer mes
+      description: |
+        ADR-098. Exige el contrato firmado. Manda a la persona a `cobro.url_pago`, la página de la pasarela. Repetir la
+        llamada devuelve el mismo cobro; con otro método lo sustituye. La contratación se activa cuando la pasarela
+        confirma el pago.
+      security: []
+      parameters:
+        - name: token
+          in: path
+          required: true
+          description: El que devolvió `crearContratacion`. Es la llave de esta contratación; trátalo como un secreto.
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [metodo]
+              properties:
+                metodo: { enum: [spei, tarjeta] }
+      responses:
+        '200':
+          description: Contratación con su cobro.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Contratacion' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        '422': { $ref: '#/components/responses/NoProcesable' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/organizacion/compras:
+    get:
+      tags: [Organización]
+      operationId: listarCompras
+      summary: Compras de la organización, de la más nueva a la más vieja
+      description: ADR-098. Las últimas 50, con las que esperan pago.
+      security:
+        - oauth2: [organizacion:administrar]
+      responses:
+        '200':
+          description: Compras.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [datos]
+                properties:
+                  datos:
+                    type: array
+                    items: { $ref: '#/components/schemas/Cobro' }
+        default: { $ref: '#/components/responses/Error' }
+    post:
+      tags: [Organización]
+      operationId: comprar
+      x-solo-persona: true
+      x-autenticacion-reciente: true
+      summary: Comprar un paquete de títulos o subir de plan
+      description: |
+        ADR-098. Sólo una persona. Manda a la persona a `url_pago`. Lo comprado se entrega cuando la pasarela confirma. Al
+        subir de plan se paga la diferencia del mes y los títulos incluidos del plan nuevo valen desde ese momento.
+      security:
+        - oauth2: [organizacion:administrar]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/TokenIdentidad'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [concepto, metodo]
+              properties:
+                concepto: { enum: [paquete, plan] }
+                titulos: { type: integer, description: Con `paquete`. Uno de los de `listarPlanes`. }
+                plan: { enum: [inicio, profesional, institucional] }
+                metodo: { enum: [spei, tarjeta] }
+      responses:
+        '201':
+          description: Cobro pendiente.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Cobro' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/NoProcesable' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/organizacion/marca:
+    get:
+      tags: [Organización]
+      operationId: obtenerMarca
+      summary: La marca de la organización
+      description: |
+        ADR-051. La que llevan los títulos nuevos y, si la hay, la última versión que no está en uso: esperando la
+        revisión de Titula o rechazada con su motivo.
+      security:
+        - oauth2: [titulos:leer]
+      responses:
+        '200':
+          description: Marca.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [vigente, en_revision]
+                properties:
+                  vigente:
+                    oneOf:
+                      - $ref: '#/components/schemas/Marca'
+                      - type: 'null'
+                  en_revision:
+                    oneOf:
+                      - $ref: '#/components/schemas/Marca'
+                      - type: 'null'
+        default: { $ref: '#/components/responses/Error' }
+    post:
+      tags: [Organización]
+      operationId: crearMarca
+      x-solo-persona: true
+      x-autenticacion-reciente: true
+      summary: Cambiar la marca de la organización
+      description: |
+        ADR-051. Crea una versión nueva; las anteriores no se editan ni se borran, y los títulos ya creados conservan la
+        suya. En producción queda pendiente hasta que Titula comprueba que el nombre y el logotipo corresponden a la
+        razón social. En el sandbox se aprueba sola.
+      security:
+        - oauth2: [organizacion:administrar]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/TokenIdentidad'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [nombre_comercial, logo, color_acento]
+              properties:
+                nombre_comercial: { type: string, minLength: 1, maxLength: 60 }
+                logo:
+                  type: string
+                  contentEncoding: base64
+                  contentMediaType: image/png
+                  description: |
+                    PNG sin entrelazar, de hasta 256 KB y de 32 a 1,200 píxeles por lado. Titula le quita el texto y los
+                    metadatos antes de guardarlo.
+                color_acento:
+                  type: string
+                  pattern: '^#[0-9a-f]{6}$'
+                  description: Color del botón principal. Su contraste con texto blanco debe ser de al menos 4.5:1.
+      responses:
+        '201':
+          description: Versión creada.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Marca' }
+        '422': { $ref: '#/components/responses/NoProcesable' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/organizacion/marca/{version}/logo:
+    parameters:
+      - name: version
+        in: path
+        required: true
+        schema: { type: integer, minimum: 1 }
+    get:
+      tags: [Organización]
+      operationId: descargarLogoMarca
+      summary: Logotipo de una versión de la marca
+      security:
+        - oauth2: [titulos:leer]
+      responses:
+        '200':
+          description: PNG ya limpio. Su SHA-256 es `hash_logo`.
+          content:
+            image/png:
+              schema: { type: string, format: binary }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/sandbox/receptor-avisos:
+    post:
+      tags: [Sandbox]
+      operationId: prepararReceptorAvisos
+      summary: Obtener el receptor de avisos de prueba de la organización
+      description: |
+        Crea el receptor de avisos de prueba de la organización, o devuelve el que ya existe (ADR-045). Su `url` se
+        da de alta como destino en `POST /v1/webhooks` para probar los avisos de punta a punta sin un servidor propio.
+        Sólo en el sandbox.
+      security:
+        - oauth2: [webhooks:administrar]
+      responses:
+        '200':
+          description: El receptor ya existía.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReceptorAvisos' }
+        '201':
+          description: Receptor creado.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReceptorAvisos' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/sandbox/receptor-avisos/recibidos:
+    get:
+      tags: [Sandbox]
+      operationId: listarAvisosRecibidos
+      summary: Lo que recibió el receptor de prueba
+      description: |
+        Avisos que llegaron al receptor de la organización en los últimos 7 días, lo más nuevo primero, con el
+        resultado de comprobar su firma contra los destinos registrados con la URL del receptor (ADR-045).
+      security:
+        - oauth2: [webhooks:administrar]
+      parameters:
+        - name: limite
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        '200':
+          description: Receptor (o `null` si la organización no tiene) y avisos recibidos.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [receptor, datos]
+                properties:
+                  receptor:
+                    oneOf:
+                      - $ref: '#/components/schemas/ReceptorAvisos'
+                      - type: 'null'
+                  datos:
+                    type: array
+                    items: { $ref: '#/components/schemas/AvisoRecibido' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/sandbox/receptor-avisos/{receptor_id}:
+    parameters:
+      - name: receptor_id
+        in: path
+        required: true
+        schema: { type: string, pattern: '^rr_[0-9A-HJKMNP-TV-Z]{26}$' }
+    post:
+      tags: [Sandbox]
+      operationId: recibirAvisoPrueba
+      summary: Recibir un aviso (lo llama Titula, como a cualquier destino)
+      description: |
+        Sin autenticación, igual que el destino de un cliente. Acepta JSON de hasta 64 KiB y hasta 500 avisos por
+        receptor en 24 horas (ADR-045).
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              description: El cuerpo que Titula manda a cada destino (id del aviso, creado_en y el evento).
+              properties:
+                id: { type: string }
+                creado_en: { type: string, format: date-time }
+                evento: { type: object }
+      responses:
+        '200':
+          description: Recibido.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [recibido]
+                properties:
+                  recibido: { type: boolean, const: true }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        '429':
+          description: El receptor llegó a su límite de 24 horas.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problema' }
+        default: { $ref: '#/components/responses/Error' }
+
   /v1/verificacion/{folio}:
     parameters:
       - $ref: '#/components/parameters/Folio'
@@ -704,6 +2878,21 @@ paths:
                   firmas:
                     type: array
                     items: { type: object }
+                  hash_archivo:
+                    description: SHA-256 del archivo recibido. El navegador puede calcularlo antes y compararlo (ADR-049).
+                    allOf: [{ $ref: './schemas/titulo-pagare.schema.json#/$defs/hash' }]
+                  hash_titulo:
+                    description: >-
+                      SHA-256 de los datos del título que el archivo trae adjuntos, en JCS. Sólo cuando el archivo
+                      se reconoce; quien lo sube ya tiene esos datos (ADR-049).
+                    allOf: [{ $ref: './schemas/titulo-pagare.schema.json#/$defs/hash' }]
+                  datos_coinciden:
+                    type: boolean
+                    description: Los datos adjuntos al archivo son los del título en el registro.
+                  hash_pdf_vigente:
+                    description: SHA-256 del PDF vigente en el registro, para dibujar su huella si el archivo es una versión anterior.
+                    allOf: [{ $ref: './schemas/titulo-pagare.schema.json#/$defs/hash' }]
+                  cierre: { $ref: '#/components/schemas/CierrePublico' }
 
   /v1/webhooks:
     post:
@@ -716,6 +2905,8 @@ paths:
         Se entrega al menos una vez y en orden de registro; deduplica por `Titula-Aviso-Id` y ordena por la
         `secuencia` del evento. Sólo un 2xx cuenta como recibido; las redirecciones no se siguen.
         Reintentos con espera creciente durante 4 días; después, recupera con `GET /v1/avisos` (ADR-017).
+        Un destino que en 72 horas no acepta ningún aviso se pausa: sus avisos se guardan hasta que lo reactives
+        (ADR-093).
 
         El destino debe ser `https`, en el puerto 443 u 8443, con un nombre público. Al entregar, Titula se
         niega a conectarse a direcciones privadas o internas aunque el nombre resuelva a ellas.
@@ -737,7 +2928,9 @@ paths:
                   type: array
                   minItems: 1
                   items:
-                    $ref: './schemas/evento.schema.json#/properties/tipo'
+                    anyOf:
+                      - $ref: './schemas/evento.schema.json#/properties/tipo'
+                      - $ref: '#/components/schemas/AvisoConsumo/properties/tipo'
       responses:
         '201':
           description: Destino registrado. El secreto para validar firmas se muestra una sola vez.
@@ -791,6 +2984,73 @@ paths:
           description: Eliminado.
         default: { $ref: '#/components/responses/Error' }
 
+  /v1/webhooks/{webhook_id}/secreto:
+    parameters:
+      - name: webhook_id
+        in: path
+        required: true
+        schema: { type: string, pattern: '^wh_[0-9A-HJKMNP-TV-Z]{26}$' }
+    post:
+      tags: [Webhooks]
+      operationId: cambiarSecretoWebhook
+      x-autenticacion-reciente: true
+      summary: Cambiar el secreto de un destino
+      description: |
+        Entrega un secreto nuevo, una sola vez. El anterior sigue sirviendo `conservar_anterior_horas` (24 por omisión):
+        mientras tanto cada aviso lleva dos firmas en `Titula-Firma`, `t=…,v1=<nueva>,v1=<anterior>`, y basta con que
+        una coincida (ADR-093). Si el secreto se filtró, usa `0`: el anterior deja de servir en ese momento.
+      security:
+        - oauth2: [webhooks:administrar]
+      parameters:
+        - $ref: '#/components/parameters/TokenIdentidad'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                conservar_anterior_horas: { type: integer, minimum: 0, maximum: 168, default: 24 }
+      responses:
+        '200':
+          description: Destino con su secreto nuevo. Se muestra una sola vez.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Webhook'
+                  - type: object
+                    required: [secreto]
+                    properties:
+                      secreto: { type: string }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/webhooks/{webhook_id}/reactivacion:
+    parameters:
+      - name: webhook_id
+        in: path
+        required: true
+        schema: { type: string, pattern: '^wh_[0-9A-HJKMNP-TV-Z]{26}$' }
+    post:
+      tags: [Webhooks]
+      operationId: reactivarWebhook
+      summary: Reactivar un destino pausado
+      description: |
+        Quita la pausa y manda de inmediato los avisos que esperaban, en orden (ADR-093). En un destino que no está
+        pausado, adelanta los reintentos pendientes.
+      security:
+        - oauth2: [webhooks:administrar]
+      responses:
+        '200':
+          description: Destino reactivado.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Webhook' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        default: { $ref: '#/components/responses/Error' }
+
   /v1/avisos:
     get:
       tags: [Webhooks]
@@ -825,7 +3085,7 @@ paths:
 webhooks:
   evento:
     post:
-      summary: Aviso de un evento nuevo en un título del emisor
+      summary: Aviso de un evento nuevo en un título del emisor, o de una alerta de consumo
       description: |
         Encabezados: `Titula-Firma` = `t=<unix>,v1=<HMAC-SHA256 hex de "t.cuerpo" con el secreto>`, `Titula-Aviso-Id`.
         Reintentos con espera creciente durante 4 días (ADR-017). El destino debe responder 2xx en menos de 10 s y tolerar duplicados (usar `Titula-Aviso-Id`).
@@ -866,12 +3126,31 @@ components:
             titulos:pagos: Registrar pagos.
             titulos:cancelar: Cancelar títulos como tenedor.
             titulos:consulta-judicial: Habilitar y revocar códigos de consulta judicial (ADR-027).
+            titulos:revision-juridica: Aprobar o rechazar solicitudes de cancelación por resolución judicial (ADR-039).
+            oficios:atender: Registrar y resolver oficios judiciales (ADR-095). Sólo para la organización de Titula.
             webhooks:administrar: Administrar destinos de avisos.
+            organizacion:administrar: Ver e invitar a las personas de la organización y cambiar sus roles (ADR-047).
         clientCredentials:
           tokenUrl: https://auth.titula.mx/oauth/v2/token
           scopes: *alcances
 
   parameters:
+    LecturaPoderId:
+      name: lectura_id
+      in: path
+      required: true
+      schema: { type: string, pattern: '^lp_[0-9A-HJKMNP-TV-Z]{26}$' }
+    FechaAdeudo:
+      name: fecha
+      in: query
+      required: false
+      description: Fecha a la que se calcula, de hoy a 180 días. Por omisión, hoy.
+      schema: { type: string, format: date }
+    PlantillaClienteId:
+      name: plantilla_id
+      in: path
+      required: true
+      schema: { type: string, pattern: '^plc_[0-9a-z]{26}$' }
     Folio:
       name: folio
       in: path
@@ -935,6 +3214,352 @@ components:
       enum: [borrador, vigente, vencido, pagado, cancelado, anulado]
       description: Calculado a partir de los eventos. `vencido` no es un evento.
 
+    Saldo:
+      type: object
+      required: [monto, moneda]
+      properties:
+        monto: { type: string, pattern: '^-?[0-9]+\\.[0-9]{2}$' }
+        moneda: { type: string }
+
+    CarteraResumen:
+      type: object
+      required: [relacion, calculado_en, completo, totales, fuera, grupos, por_estado, saldos_vencidos, por_mes]
+      properties:
+        relacion: { type: string, enum: [emitidos, recibidos] }
+        calculado_en: { type: string, format: date-time }
+        completo:
+          type: boolean
+          description: false si quedaron títulos sin recalcular en esta consulta; vuelve a pedirlo.
+        totales:
+          type: object
+          required: [titulos, vencidos, saldos]
+          properties:
+            titulos: { type: integer, minimum: 0, description: Vigentes y vencidos. }
+            vencidos: { type: integer, minimum: 0 }
+            saldos:
+              type: array
+              items: { $ref: '#/components/schemas/Saldo' }
+        fuera:
+          type: integer
+          minimum: 0
+          description: Títulos de la relación que no se cuentan (borrador, pagados, cancelados o anulados).
+        por_estado:
+          type: object
+          description: ADR-061. Cuántos títulos de la relación hay en cada estado, con el estado de hoy.
+          required: [borrador, vigente, vencido, pagado, cancelado, anulado]
+          properties:
+            borrador: { type: integer, minimum: 0 }
+            vigente: { type: integer, minimum: 0 }
+            vencido: { type: integer, minimum: 0 }
+            pagado: { type: integer, minimum: 0 }
+            cancelado: { type: integer, minimum: 0 }
+            anulado: { type: integer, minimum: 0 }
+        saldos_vencidos:
+          type: array
+          description: ADR-061. Lo que suman los saldos de los vencidos, por moneda.
+          items: { $ref: '#/components/schemas/Saldo' }
+        por_mes:
+          type: array
+          description: |
+            ADR-079. Lo que vence en cada mes, sólo de los títulos vigentes (los vencidos van en `saldos_vencidos`).
+            Los que no tienen día fijo van al final, con `mes` nulo.
+          items:
+            type: object
+            required: [mes, titulos, saldos]
+            properties:
+              mes: { type: [string, 'null'], pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$' }
+              titulos: { type: integer, minimum: 1 }
+              saldos:
+                type: array
+                items: { $ref: '#/components/schemas/Saldo' }
+        grupos:
+          type: array
+          items:
+            type: object
+            required: [grupo, clase, persona, titulos, vencidos, saldos]
+            properties:
+              grupo:
+                type: string
+                description: Valor para `GET /v1/titulos?grupo=`.
+              clase:
+                type: string
+                enum: [propiedad, garantia, procuracion, propia]
+                description: En `recibidos`, la clase del último endoso del primer título del grupo; el detalle va en `clases`.
+              persona:
+                description: Quién tiene los títulos (emitidos) o quién los emitió (recibidos); null en cartera propia.
+                oneOf:
+                  - type: 'null'
+                  - type: object
+                    properties:
+                      nombre: { type: [string, 'null'] }
+                      rfc: { type: [string, 'null'] }
+              titulos: { type: integer, minimum: 1 }
+              vencidos: { type: integer, minimum: 0 }
+              saldos:
+                type: array
+                items: { $ref: '#/components/schemas/Saldo' }
+              clases:
+                type: object
+                description: Sólo en `recibidos`, cuántos títulos del grupo hay por clase del último endoso.
+                additionalProperties: { type: integer, minimum: 1 }
+
+    AlertaConsumo:
+      description: '`cerca` desde 80% del límite, `alcanzado` al llegar; null si falta más o no hay límite.'
+      enum: [cerca, alcanzado, null]
+
+    PlanOrganizacion:
+      type: object
+      required: [plan, nombre, estado, desde, incluye]
+      properties:
+        plan: { type: [string, 'null'] }
+        nombre: { type: [string, 'null'] }
+        estado:
+          description: Con el plan `suspendida` no se crean pagarés; los que ya existen siguen igual.
+          enum: [activa, suspendida, null]
+        desde: { type: [string, 'null'], format: date-time }
+        incluye:
+          type: [object, 'null']
+          required: [titulos, personas, plantillas, marca, api]
+          properties:
+            titulos: { type: [integer, 'null'], description: Títulos al mes. }
+            personas: { type: [integer, 'null'] }
+            plantillas: { type: [integer, 'null'] }
+            marca: { type: boolean }
+            api: { type: boolean }
+
+    Importes:
+      type: object
+      required: [moneda, subtotal, iva, total]
+      properties:
+        moneda: { const: MXN }
+        subtotal: { type: string }
+        iva: { type: string }
+        total: { type: string }
+
+    Cobro:
+      type: object
+      required: [id, concepto, plan, titulos, metodo, estado, pasarela, importes, url_pago, creado_en, resuelto_en]
+      properties:
+        id: { type: string }
+        concepto: { enum: [contratacion, paquete, plan] }
+        plan: { type: [string, 'null'] }
+        titulos: { type: [integer, 'null'] }
+        metodo: { enum: [spei, tarjeta] }
+        estado: { enum: [pendiente, pagado, rechazado, sustituido] }
+        pasarela: { type: string, description: En el sandbox es `simulada` y no mueve dinero. }
+        importes: { $ref: '#/components/schemas/Importes' }
+        url_pago: { type: [string, 'null'], description: Página de la pasarela. Null cuando ya se resolvió. }
+        creado_en: { type: string, format: date-time }
+        resuelto_en: { type: [string, 'null'] }
+
+    Recuperacion:
+      type: object
+      required: [estado, empresa, url, ultimo_intento_fallido, intentos_restantes, disponible_en]
+      properties:
+        estado:
+          enum: [identidad, en_verificacion, espera, lista, terminada, detenida, vencida]
+          description: |
+            `identidad`: falta verificarla. `espera`: corren las 24 horas. `lista`: ya se puede crear el nuevo acceso, durante siete
+            días. `vencida`: hay que pedir otra.
+        empresa: { type: string }
+        url: { type: [string, 'null'], description: Página del proveedor. Sólo en verificación. }
+        ultimo_intento_fallido: { type: boolean }
+        intentos_restantes: { type: integer, minimum: 0 }
+        disponible_en: { type: [string, 'null'], format: date-time }
+
+    Contratacion:
+      type: object
+      required: [paso, nombre, correo, vence, plan, importes, empresa, contrato, identidad, cobro, cuenta]
+      properties:
+        paso: { enum: [empresa, contrato, identidad, pago, activa], description: El paso que sigue. }
+        nombre: { type: string }
+        correo: { type: string }
+        vence: { type: string, format: date-time }
+        plan: { type: object, description: Las condiciones que se contratan. }
+        importes: { $ref: '#/components/schemas/Importes' }
+        empresa:
+          type: [object, 'null']
+          required: [nombre, rfc, codigo_postal]
+          properties:
+            nombre: { type: string }
+            rfc: { type: string }
+            codigo_postal: { type: string }
+        contrato:
+          type: [object, 'null']
+          required: [url, firmado_en]
+          properties:
+            url: { type: string, description: Página donde se lee y se firma. }
+            firmado_en: { type: [string, 'null'] }
+        identidad:
+          type: [object, 'null']
+          description: De quien va a administrar la cuenta (ADR-103). null hasta que se firma el contrato.
+          required: [estado, url, nombre_distinto, intentos_restantes]
+          properties:
+            estado: { enum: [pendiente, en_proceso, verificada, fallida] }
+            url: { type: [string, 'null'], description: Página del proveedor. Sólo en proceso. }
+            nombre_distinto: { type: boolean, description: El último intento falló sólo porque el nombre no es el de su identificación (ADR-104). }
+            intentos_restantes: { type: integer, minimum: 0 }
+        cobro:
+          oneOf:
+            - $ref: '#/components/schemas/Cobro'
+            - type: 'null'
+        cuenta:
+          enum: [en_preparacion, lista, correo_con_cuenta, empresa_con_cuenta, simulada, null]
+          description: |
+            La cuenta de Titula ID de quien contrató (ADR-101). null hasta que se paga. `en_preparacion`: se está creando.
+            `lista`: ya salió la invitación a `correo`. `correo_con_cuenta`: ese correo ya entra a otra organización; da
+            otro con `cambiarCorreoContratacion`. `empresa_con_cuenta`: la empresa ya es cliente y lo resuelve una persona de
+            Titula. `simulada`: el sandbox no crea cuentas para correos ajenos a Titula.
+
+    TopeGasto:
+      type: object
+      required: [tope, gastado, alerta]
+      properties:
+        tope: { type: [string, 'null'] }
+        gastado: { type: string, description: Títulos adicionales del mes, en pesos sin IVA. }
+        alerta: { $ref: '#/components/schemas/AlertaConsumo' }
+
+    ConsumoOrganizacion:
+      type: object
+      required: [mes, moneda, plan, precio_mensual, titulos, identidades_verificadas, endosos_y_avales, cargos, total_cargos,
+                 tope_gasto, paquetes]
+      properties:
+        mes: { type: string }
+        moneda: { const: MXN }
+        plan: { type: [string, 'null'], description: El último plan que valió en el mes. }
+        precio_mensual: { type: [string, 'null'], description: Lo que cuesta ese plan al mes. No va en `cargos`. }
+        titulos:
+          type: object
+          required: [emitidos, incluidos, del_plan, de_paquete, adicionales, sin_plan, en_firma, alerta]
+          properties:
+            emitidos: { type: integer, minimum: 0 }
+            incluidos: { type: [integer, 'null'], description: Los que incluye el plan al mes. }
+            del_plan: { type: integer, minimum: 0 }
+            de_paquete: { type: integer, minimum: 0 }
+            adicionales: { type: integer, minimum: 0 }
+            sin_plan: { type: integer, minimum: 0, description: Emitidos antes de tener plan. No se cobran. }
+            en_firma: { type: integer, minimum: 0, description: Creados que todavía no se emiten ni se anulan, hoy. }
+            alerta: { $ref: '#/components/schemas/AlertaConsumo' }
+        identidades_verificadas: { type: integer, minimum: 0 }
+        endosos_y_avales: { type: integer, minimum: 0, description: Posteriores a la emisión, iniciados por la organización. }
+        cargos:
+          type: array
+          items:
+            type: object
+            required: [concepto, cantidad, precio_unitario, importe]
+            properties:
+              concepto: { enum: [titulo_adicional, identidad_verificada, endoso_o_aval] }
+              cantidad: { type: integer, minimum: 1 }
+              precio_unitario: { type: string }
+              importe: { type: string }
+        total_cargos: { type: string }
+        tope_gasto: { $ref: '#/components/schemas/TopeGasto' }
+        paquetes:
+          type: array
+          items:
+            type: object
+            required: [id, titulos, quedan, vence]
+            properties:
+              id: { type: string }
+              titulos: { type: integer, minimum: 1 }
+              quedan: { type: integer, minimum: 0, description: Al día de hoy. }
+              vence: { type: string, format: date-time }
+
+    Marca:
+      type: object
+      description: Una versión de la marca de la organización (ADR-051). Las versiones no se editan ni se borran.
+      required: [version, estado, nombre_comercial, color_acento, hash_logo, creada_en]
+      properties:
+        version: { type: integer, minimum: 1 }
+        estado: { enum: [pendiente, aprobada, rechazada, sustituida] }
+        nombre_comercial: { type: string }
+        color_acento: { type: string, pattern: '^#[0-9a-f]{6}$' }
+        hash_logo: { $ref: './schemas/titulo-pagare.schema.json#/$defs/hash' }
+        creada_en: { type: string, format: date-time }
+        revisada_en: { type: [string, 'null'], format: date-time }
+        motivo_rechazo: { type: [string, 'null'] }
+
+    MarcaTitulo:
+      type: object
+      description: La marca con que se emitió el título, tal como quedó en `titulo.creado` (ADR-051).
+      required: [version, nombre_comercial, color_acento, hash_logo]
+      properties:
+        version: { type: integer, minimum: 1 }
+        nombre_comercial: { type: string }
+        color_acento: { type: string, pattern: '^#[0-9a-f]{6}$' }
+        hash_logo: { $ref: './schemas/titulo-pagare.schema.json#/$defs/hash' }
+
+    Persona:
+      type: object
+      description: Una persona de la organización (ADR-047). No trae contraseñas, factores ni datos de inicio de sesión.
+      required: [id, nombre, correo, estado, roles]
+      properties:
+        id: { type: string, description: El `sub` de la persona en el servidor de autorización. }
+        nombre: { type: string }
+        correo: { type: string }
+        estado: { enum: [activa, sin_acceso, invitacion_pendiente, inactiva, restableciendo] }
+        roles:
+          type: array
+          items: { type: string }
+        eres_tu: { type: boolean, description: Si es la persona que hace la consulta. }
+
+    MiAcceso:
+      type: object
+      description: Cómo entra a Titula quien hace la consulta (ADR-102). Nunca trae contraseñas ni códigos.
+      required: [nombre, correo, organizacion, roles, formas, sesiones]
+      properties:
+        nombre: { type: string }
+        correo: { type: string }
+        organizacion: { type: string, description: Nombre de la organización. }
+        roles:
+          type: array
+          items: { type: string }
+        formas:
+          type: array
+          description: Con qué confirma que es la persona, además de su contraseña.
+          items:
+            type: object
+            required: [id, tipo, nombre]
+            properties:
+              id: { type: string }
+              tipo: { enum: [llave_de_acceso, app, llave_de_seguridad] }
+              nombre: { type: [string, 'null'], description: El que la persona le puso al registrarla. }
+        sesiones:
+          type: array
+          items:
+            type: object
+            required: [id, equipo, desde, actual]
+            properties:
+              id: { type: string }
+              equipo: { type: [string, 'null'], description: Navegador y sistema, como los reporta Titula ID. }
+              desde: { type: string, format: date-time }
+              actual: { type: boolean, description: Si es la sesión de esta consulta. Falso en todas si no se mandó el ID token. }
+
+    PoliticasOrganizacion:
+      type: object
+      description: Políticas de control de la organización (ADR-070, ADR-097).
+      required: [doble_aprobacion, verificar_identidad]
+      properties:
+        doble_aprobacion:
+          description: |
+            Si está activa, cancelar por pago total o por acuerdo de las partes pide la aprobación de otra persona.
+            Activa mientras nadie la cambie.
+          $ref: '#/components/schemas/PoliticaOrganizacion'
+        verificar_identidad:
+          description: |
+            Si está activa, toda liga de firma que pida la organización verifica la identidad. Apagada mientras nadie la
+            cambie.
+          $ref: '#/components/schemas/PoliticaOrganizacion'
+
+    PoliticaOrganizacion:
+      type: object
+      required: [activa, cambiada_en, cambiada_por, motivo]
+      properties:
+        activa: { type: boolean }
+        cambiada_en: { type: [string, 'null'], format: date-time, description: null si nunca se cambió. }
+        cambiada_por: { type: [string, 'null'], description: El `sub` de la persona que la cambió. }
+        motivo: { type: [string, 'null'] }
+
     Plantilla:
       type: object
       required: [id, version, nombre, nivel_firma, vigente]
@@ -949,13 +3574,152 @@ components:
           type: boolean
           description: Si el texto incluye la cláusula para series de pagarés.
         vigente: { type: boolean }
+        hash_texto:
+          description: |
+            Huella del archivo de la plantilla (ADR-074). Dos plantillas con la misma huella tienen el mismo texto y
+            sólo cambian en cómo firma el deudor.
+          allOf: [{ $ref: './schemas/titulo-pagare.schema.json#/$defs/hash' }]
+
+    Estipulacion:
+      type: object
+      additionalProperties: false
+      required: [titulo, texto]
+      properties:
+        titulo: { type: string, minLength: 1, maxLength: 120 }
+        texto: { type: string, minLength: 1, maxLength: 2000 }
+
+    CrearPlantillaCliente:
+      type: object
+      additionalProperties: false
+      required: [nombre, nivel_firma, estipulaciones]
+      properties:
+        plantilla_id:
+          type: string
+          pattern: '^plc_[0-9a-z]{26}$'
+          description: Para crear una versión nueva de una plantilla que ya existe.
+        nombre: { type: string, minLength: 1, maxLength: 120 }
+        nivel_firma:
+          type: string
+          enum: [A1, A2]
+          description: Cómo firma el deudor. A1, con o sin e.firma y con identidad verificada; A2, sólo con e.firma.
+        estipulaciones:
+          type: array
+          minItems: 1
+          maxItems: 10
+          description: Texto plano. Hasta 8,000 caracteres sumando todos los textos.
+          items: { $ref: '#/components/schemas/Estipulacion' }
+
+    HallazgoRevision:
+      type: object
+      required: [nivel, mensaje, fuente]
+      properties:
+        nivel:
+          type: string
+          enum: [bloquea, riesgo, redaccion]
+        estipulacion:
+          type: integer
+          minimum: 1
+          description: Número de la estipulación (desde 1). Sin él, el hallazgo es del conjunto.
+        mensaje: { type: string }
+        fuente:
+          type: string
+          enum: [reglas, ia]
+
+    RevisionPlantilla:
+      type: object
+      required: [revisada_en, hallazgos, ia]
+      properties:
+        revisada_en: { type: string, format: date-time }
+        hallazgos:
+          type: array
+          items: { $ref: '#/components/schemas/HallazgoRevision' }
+        ia:
+          type: object
+          required: [estado]
+          properties:
+            estado:
+              type: string
+              enum: [hecha, sin_llave, fallo]
+            modelo: { type: string }
+            hash_instrucciones:
+              allOf: [{ $ref: './schemas/titulo-pagare.schema.json#/$defs/hash' }]
+
+    VersionPlantillaCliente:
+      type: object
+      required: [version, nombre, nivel_firma, estipulaciones, hash_estipulaciones, creada_en, creada_por, revision, aceptada]
+      properties:
+        version: { type: integer, minimum: 1 }
+        nombre: { type: string }
+        nivel_firma: { type: string, enum: [A1, A2] }
+        estipulaciones:
+          type: array
+          items: { $ref: '#/components/schemas/Estipulacion' }
+        hash_estipulaciones:
+          allOf: [{ $ref: './schemas/titulo-pagare.schema.json#/$defs/hash' }]
+        creada_en: { type: string, format: date-time }
+        creada_por: { type: string }
+        revision: { $ref: '#/components/schemas/RevisionPlantilla' }
+        aceptada:
+          type: [object, 'null']
+          properties:
+            aceptada_en: { type: string, format: date-time }
+            aceptada_por: { type: string }
+
+    PlantillaCliente:
+      type: object
+      required: [id, origen, nombre, nivel_firma, vigente, version_aceptada, ultima]
+      properties:
+        id: { type: string, pattern: '^plc_[0-9a-z]{26}$' }
+        origen: { type: string, enum: [cliente] }
+        nombre: { type: string, description: El de la última versión. }
+        nivel_firma: { type: string, enum: [A1, A2] }
+        vigente: { type: boolean, description: Falso si se retiró. }
+        version_aceptada:
+          type: [integer, 'null']
+          description: La que se usa al emitir con este id. Nula si ninguna está aceptada.
+        ultima: { $ref: '#/components/schemas/VersionPlantillaCliente' }
+        versiones:
+          type: array
+          description: Todas, de la más nueva a la más vieja. Sólo en `obtenerPlantillaCliente`.
+          items: { $ref: '#/components/schemas/VersionPlantillaCliente' }
+
+    TextoPlantilla:
+      type: object
+      required: [id, version, nombre, nivel_firma, hash_texto, bloques]
+      properties:
+        id: { type: string }
+        version: { type: integer }
+        nombre: { type: string }
+        nivel_firma:
+          type: string
+          enum: [A1, A2, B]
+        hash_texto:
+          description: Huella del archivo de la plantilla; coincide con `plantilla.hash_texto` de los títulos emitidos con ella.
+          allOf: [{ $ref: './schemas/titulo-pagare.schema.json#/$defs/hash' }]
+        bloques:
+          type: array
+          description: El texto en orden de lectura. Los datos de cada título van en corchetes.
+          items:
+            type: object
+            required: [tipo, texto]
+            properties:
+              tipo:
+                type: string
+                enum: [titulo, parrafo, dato]
+                description: "`titulo`: encabezado de sección. `parrafo`: texto corrido. `dato`: renglón de la tabla de datos (etiqueta y valor separados por «: »)."
+              texto: { type: string }
+              opcional:
+                type: boolean
+                description: El bloque sólo aparece si el título pacta intereses, serie o aval.
 
     CrearTitulo:
       type: object
       additionalProperties: false
       required: [plantilla_id, importe, beneficiario, suscriptores, vencimiento, lugar_pago]
       properties:
-        plantilla_id: { type: string }
+        plantilla_id:
+          type: string
+          description: Una plantilla de Titula (`listarPlantillas`) o una del cliente con versión aceptada (`plc_…`, ADR-074).
         importe: { $ref: './schemas/titulo-pagare.schema.json#/$defs/dinero' }
         beneficiario: { $ref: './schemas/titulo-pagare.schema.json#/$defs/persona' }
         suscriptores:
@@ -979,11 +3743,124 @@ components:
           type: string
           format: date-time
           description: Si las firmas no se completan antes, el borrador se anula solo. Máximo 30 días.
-        referencia_externa: { type: string, maxLength: 128 }
+        referencia_externa:
+          type: string
+          maxLength: 128
+          description: |
+            Tu identificador. No es parte del pagaré (ADR-086): no va en su PDF, su huella, sus eventos ni su expediente.
+            Sólo se te devuelve a ti.
+        sustituye:
+          type: string
+          pattern: '^TT-[0-9A-HJKMNP-TV-Z]{26}$'
+          description: |
+            Folio del pagaré que éste sustituye (ADR-040). Debe estar vigente o vencido, controlarlo el mismo cliente y
+            tener los mismos suscriptores y tenedor. Al emitirse este título, Titula cancela el anterior con el motivo
+            `sustitucion`.
         metadatos:
           type: object
           maxProperties: 20
           additionalProperties: { type: string, maxLength: 500 }
+          description: Datos tuyos. Igual que `referencia_externa`, no son parte del pagaré y sólo se te devuelven a ti (ADR-086).
+        procedencias:
+          type: array
+          maxItems: 30
+          description: De dónde salieron los datos de cada persona (ADR-057). Cada ruta va una sola vez.
+          items: { $ref: '#/components/schemas/Procedencia' }
+        representaciones:
+          type: array
+          maxItems: 20
+          description: |
+            La lectura confirmada de la escritura y la boleta de cada empresa que firma (ADR-112). Es opcional por API. Titula
+            comprueba que sea de la misma empresa, la misma persona y el mismo poder, y que el importe no pase del límite del
+            poder. Con ella, el expediente lleva una constancia de representación.
+          items:
+            type: object
+            additionalProperties: false
+            required: [firmante, lectura]
+            properties:
+              firmante: { type: string, pattern: '^/(suscriptores/[0-9]|avalistas/[0-9]/firmante)$' }
+              lectura: { type: string, pattern: '^lp_[0-9A-HJKMNP-TV-Z]{26}$' }
+
+    LecturaPoder:
+      type: object
+      required: [id, leida_en, documentos, empresa, representante, calidad, motor, ia, instrumento, inscripcion, puntos, confirmacion]
+      properties:
+        id: { type: string }
+        leida_en: { type: string, format: date-time }
+        documentos: { type: array, items: { $ref: './schemas/titulo-pagare.schema.json#/$defs/hash' } }
+        empresa: { type: object }
+        representante: { type: object }
+        calidad: { enum: [apoderado, administrador] }
+        motor: { type: string }
+        ia:
+          type: object
+          required: [estado]
+          properties:
+            estado: { enum: [hecha, fallo, apagada] }
+            proveedor: { type: string }
+            modelo: { type: string }
+            hash_instrucciones: { $ref: './schemas/titulo-pagare.schema.json#/$defs/hash' }
+        instrumento:
+          type: object
+          properties:
+            numero: { type: [string, 'null'] }
+            fecha: { type: [string, 'null'], format: date }
+            fedatario: { type: [string, 'null'] }
+        inscripcion:
+          description: Lo que dice la boleta, o null si no llegó una que se pueda leer.
+          type: [object, 'null']
+          properties:
+            documento: { type: integer, description: Posición en `documentos`, desde 0. }
+            folio_mercantil: { type: string }
+            numero_unico_documento: { type: [string, 'null'] }
+            nci: { type: [string, 'null'] }
+            inscrita_el: { type: [string, 'null'], format: date }
+        puntos:
+          type: array
+          items:
+            type: object
+            required: [punto, pregunta, estado, respuesta, detalle, citas]
+            properties:
+              punto: { enum: [titulos_de_credito, cargo, firma, limite, inscripcion, empresa, revocacion] }
+              pregunta: { type: string }
+              estado: { enum: [si, revisar, 'no'] }
+              respuesta: { type: string }
+              detalle: { type: string }
+              falta_boleta: { type: boolean }
+              monto: { $ref: './schemas/titulo-pagare.schema.json#/$defs/dinero' }
+              citas:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    fuente: { enum: [escritura, boleta] }
+                    documento: { type: integer }
+                    pagina: { type: integer }
+                    texto: { type: [string, 'null'] }
+        confirmacion:
+          type: [object, 'null']
+          properties:
+            revisado_por: { type: string }
+            confirmada_en: { type: string, format: date-time }
+            correcciones: { type: array, items: { type: object } }
+
+    AdvertenciaTitulo:
+      type: object
+      required: [clave, campo, texto, tasa_anual, referente]
+      properties:
+        clave: { type: string, enum: [tasa_alta] }
+        campo: { type: string, enum: [intereses.ordinario, intereses.moratorio] }
+        texto: { type: string }
+        tasa_anual: { type: string, description: La tasa pactada, como anual simple. Las variables no se evalúan. }
+        referente:
+          type: object
+          description: Guía con la que los jueces suelen comparar; no es un tope legal.
+          required: [tasa, descripcion, datos_a, fuente]
+          properties:
+            tasa: { type: string }
+            descripcion: { type: string }
+            datos_a: { type: string, description: Mes de los datos, AAAA-MM. }
+            fuente: { type: string, format: uri }
 
     Titulo:
       type: object
@@ -995,6 +3872,26 @@ components:
           type: string
           enum: [sandbox, produccion]
         titulo: { $ref: './schemas/titulo-pagare.schema.json' }
+        marca:
+          description: La marca del emisor con que se creó, o null si salió con la de Titula (ADR-051). No es parte del título ni de su huella.
+          oneOf:
+            - $ref: '#/components/schemas/MarcaTitulo'
+            - type: 'null'
+        referencia_externa:
+          type: string
+          description: |
+            La referencia de quien creó el título. Sólo la recibe él, y va fuera de `titulo` porque no es parte del
+            pagaré (ADR-086). En los títulos anteriores sigue dentro de `titulo`.
+        metadatos:
+          type: object
+          additionalProperties: { type: string }
+          description: Los metadatos de quien creó el título, con las mismas reglas que `referencia_externa` (ADR-086).
+        advertencias:
+          type: array
+          description: |
+            Avisos para quien creó el título, y sólo para él (ADR-089). No impiden emitir ni son parte del pagaré. Falta
+            si no hay ninguno.
+          items: { $ref: '#/components/schemas/AdvertenciaTitulo' }
         firmas:
           type: array
           items:
@@ -1009,18 +3906,38 @@ components:
                 type: string
                 enum: [pendiente, firmada, rechazada, expirada]
               firmada_en: { type: [string, 'null'], format: date-time }
+              vigencia_certificado:
+                description: >-
+                  ADR-105. Si la e.firma estaba vigente al firmar, según el SAT. `por_confirmar`: no contestó y se vuelve a
+                  preguntar cada diez minutos; al saberse llega el aviso `vigencia.confirmada`. `no_aplica`: el certificado
+                  no es del SAT. Null: aún no firma, o firmó antes de que existiera la consulta.
+                type: [string, 'null']
+                enum: [vigente, revocada, por_confirmar, no_aplica, null]
         tenedor:
           description: Tenedor actual. Null mientras es borrador.
           oneOf:
             - type: 'null'
             - $ref: './schemas/titulo-pagare.schema.json#/$defs/persona'
         saldo:
-          description: Saldo pendiente calculado con los pagos registrados.
+          description: |
+            Lo que falta por pagar con este título, según los pagos registrados. Null mientras es borrador, si se anuló o
+            si se canceló sin pagarse por completo (ADR-092): con un título cancelado ya no se cobra, aunque la deuda que
+            le dio origen pueda seguir viva. Lo pagado hasta entonces está en los pagos.
           oneOf:
             - type: 'null'
             - $ref: './schemas/titulo-pagare.schema.json#/$defs/dinero'
         creado_en: { type: string, format: date-time }
         emitido_en: { type: [string, 'null'], format: date-time }
+        hash_titulo:
+          description: >-
+            SHA-256 de los datos del título en JCS, los mismos que el PDF lleva adjuntos como titulo.json. No cambia
+            nunca. De aquí sale la huella visual del título (huella-visual.md, ADR-049).
+          allOf: [{ $ref: './schemas/titulo-pagare.schema.json#/$defs/hash' }]
+        hash_pdf_vigente:
+          description: >-
+            SHA-256 del PDF vigente: cambia con cada firma, acto firmado dentro del título o sello de cierre. De aquí sale la huella
+            visual de la versión (ADR-049).
+          allOf: [{ $ref: './schemas/titulo-pagare.schema.json#/$defs/hash' }]
         ultimo_evento:
           type: object
           properties:
@@ -1066,6 +3983,71 @@ components:
                   medio: { type: string }
                   clave_rastreo: { type: [string, 'null'] }
                   saldo_despues: { $ref: './schemas/titulo-pagare.schema.json#/$defs/dinero' }
+        cancelacion_pendiente:
+          description: |
+            Solicitud de cancelación que espera la aprobación de otra persona: por resolución judicial, con revisión
+            jurídica (ADR-039); por pago total o acuerdo de las partes, con la doble aprobación activa (ADR-070).
+            Mientras exista, el título no admite endosos ni avales posteriores.
+          oneOf:
+            - type: 'null'
+            - type: object
+              properties:
+                solicitada_en: { type: string, format: date-time }
+                motivo: { type: string, enum: [resolucion_judicial, pago_total, acuerdo_partes] }
+                referencia: { type: [string, 'null'] }
+                organo: { type: [string, 'null'], description: Sólo por resolución judicial. }
+                solicitada_por:
+                  type: [string, 'null']
+                  description: |
+                    El `sub` de la persona que la pidió, o null si la pidió una integración. La consola lo compara
+                    con la persona que está dentro para decirle que la debe aprobar alguien más.
+                soporte:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      hash: { $ref: './schemas/titulo-pagare.schema.json#/$defs/hash' }
+                      tipo: { $ref: '#/components/schemas/TipoDocumento' }
+        sustitucion_en_curso:
+          description: |
+            Pagaré nuevo, todavía en borrador, que sustituirá a éste (ADR-040). Mientras exista, el título no admite
+            endosos ni avales posteriores; al emitirse el nuevo, éste se cancela por sustitución y el campo vuelve a
+            `null`. Si el borrador se anula, la sustitución termina y el título vuelve a circular.
+          oneOf:
+            - type: 'null'
+            - type: object
+              required: [folio, creada_en]
+              properties:
+                folio: { type: string }
+                creada_en: { type: string, format: date-time }
+        cierre:
+          description: |
+            ADR-091. Cómo se cerró un título cancelado (`cierre.md`); null en los demás estados. `sello` es null hasta que
+            el PDF queda sellado: pasa segundos después de cancelar, así que la respuesta de la cancelación no lo trae.
+            Vuelve a leer el título o espera el aviso `titulo.sellado`. En producción aún no hay sello.
+          oneOf:
+            - type: 'null'
+            - type: object
+              required: [clase, motivo, fecha, pagado_el, referencia, huella, sello]
+              properties:
+                clase: { type: string, enum: [pagado, sustituido, cancelado] }
+                motivo: { type: string, enum: [pago_total, sustitucion, acuerdo_partes, resolucion_judicial] }
+                fecha: { type: string, format: date-time, description: Cuándo se canceló. }
+                pagado_el: { type: [string, 'null'], format: date, description: Fecha del último pago; sólo en `pagado`. }
+                referencia: { type: [string, 'null'], description: 'En `sustituido`, el folio nuevo.' }
+                huella:
+                  description: Huella de cierre. Con ella se dibuja el sello.
+                  allOf: [{ $ref: './schemas/titulo-pagare.schema.json#/$defs/hash' }]
+                sello:
+                  oneOf:
+                    - type: 'null'
+                    - type: object
+                      required: [hash_documento, hash_constancia, sellado_en, simulado]
+                      properties:
+                        hash_documento: { $ref: './schemas/titulo-pagare.schema.json#/$defs/hash' }
+                        hash_constancia: { $ref: './schemas/titulo-pagare.schema.json#/$defs/hash' }
+                        sellado_en: { type: string, format: date-time }
+                        simulado: { type: boolean, description: Verdadero si el certificado del registro es de prueba. }
 
     SesionFirma:
       type: object
@@ -1110,7 +4092,248 @@ components:
           minimum: 1
           description: |
             Espacio de la hoja «Endosos y avales» del título donde se firmará el acto (ADR-026). Si falta, el título no
-            tiene espacio libre y el acto se firma en una constancia aparte.
+            tiene espacio libre y el acto se firma en una constancia aparte. Desde la plantilla v9 (ADR-088) no hay
+            constancias aparte: sin espacio libre, pedir el acto responde 409.
+
+    Operacion:
+      type: object
+      required: [id, folio, tipo, estado, creada_en, firmante]
+      properties:
+        id: { type: string }
+        folio: { type: string }
+        tipo: { type: string, enum: [aval, endoso] }
+        estado: { type: string, enum: [pendiente_firma, registrada, cancelada] }
+        creada_en: { type: string, format: date-time }
+        registrada_en:
+          description: ADR-080. Sólo si está registrada, cuándo quedó en la cadena del título.
+          type: [string, 'null']
+          format: date-time
+        firmante:
+          type: object
+          description: Quien debe firmar (el avalista o el tenedor que endosa), con los datos que ya trae el título.
+          properties:
+            nombre: { type: string }
+            rfc: { type: string }
+            curp: { type: string }
+        espacio: { type: integer, minimum: 1 }
+        clase: { type: string, enum: [propiedad, procuracion, garantia] }
+        endosatario:
+          type: object
+          properties:
+            nombre: { type: string }
+            rfc: { type: string }
+            curp: { type: string }
+        avalado: { type: string }
+        sin_responsabilidad:
+          type: boolean
+          description: ADR-061. Sólo en endosos.
+        lugar:
+          type: string
+          description: ADR-061. Sólo en endosos, si se indicó.
+        importe_titulo:
+          description: ADR-060. El importe del título, para mostrarlo junto a la operación.
+          allOf: [{ $ref: './schemas/titulo-pagare.schema.json#/$defs/dinero' }]
+        liga:
+          description: ADR-060. La última liga de firma de la operación, sin su token. Null si no se ha generado.
+          type: [object, 'null']
+          required: [estado, expira_en]
+          properties:
+            estado:
+              type: string
+              enum: [abierta, vencida, usada]
+            expira_en: { type: string, format: date-time }
+
+    Adeudo:
+      type: object
+      required: [folio, fecha, moneda, vencio_el, dias_de_mora, renglones, total, completo, por_calcular, periodos, pagos,
+                 saldo_registro, prescribe_el, dias_para_prescribir, via, revisiones]
+      properties:
+        folio: { type: string }
+        fecha: { type: string, format: date }
+        moneda: { type: string }
+        vencio_el: { type: string, format: date }
+        dias_de_mora: { type: integer, description: Días naturales desde el vencimiento. }
+        renglones:
+          type: array
+          description: En el orden en que se aplican los pagos.
+          items:
+            type: object
+            required: [concepto, importe]
+            properties:
+              concepto:
+                type: string
+                enum: [moratorios, impuestos_moratorios, ordinarios, impuestos_ordinarios, comisiones,
+                       impuestos_comisiones, principal]
+              importe: { type: [string, 'null'], description: Nulo si la tasa es variable y hay que calcularlo aparte. }
+        total: { type: string, description: Suma de los renglones con importe. }
+        completo: { type: boolean, description: Falso si algún interés es de tasa variable. }
+        por_calcular: { type: array, items: { type: string, enum: [ordinarios, moratorios] } }
+        periodos:
+          type: array
+          description: Cada tramo de intereses con el mismo principal, para repetir la cuenta (ADR-090). `desde` y `hasta` cuentan.
+          items:
+            type: object
+            required: [concepto, desde, hasta, dias, principal, importe]
+            properties:
+              concepto: { type: string, enum: [ordinarios, moratorios] }
+              desde: { type: string, format: date }
+              hasta: { type: string, format: date }
+              dias: { type: integer, minimum: 1 }
+              principal: { type: string }
+              importe: { type: string }
+        pagos:
+          type: array
+          items:
+            type: object
+            required: [fecha_valor, importe, moratorios, ordinarios, principal, principal_despues]
+            properties:
+              fecha_valor: { type: string, format: date }
+              importe: { type: string }
+              moratorios: { type: string }
+              ordinarios: { type: string }
+              principal: { type: string }
+              principal_despues: { type: string }
+        saldo_registro: { type: string, description: El `saldo` del título, que resta cada pago completo del importe. }
+        prescribe_el: { type: string, format: date, description: 'Tres años desde el vencimiento (art. 165 LGTOC), si no se interrumpió.' }
+        dias_para_prescribir: { type: integer }
+        via:
+          type: object
+          required: [clave, oral_desde, oral_hasta]
+          properties:
+            clave: { type: [string, 'null'], enum: [oral, escrita, null], description: Nula si faltan los montos del año. }
+            oral_desde: { type: [string, 'null'] }
+            oral_hasta: { type: [string, 'null'] }
+        revisiones:
+          type: array
+          items:
+            type: object
+            required: [clave, estado, texto]
+            properties:
+              clave: { type: string, enum: [integridad, firma, identidad, nom151, poder, domicilio, endosos] }
+              estado: { type: string, enum: [ok, riesgo, falta] }
+              texto: { type: string }
+
+    ResumenOperaciones:
+      type: object
+      required: [desde, por_firmar, registradas, importe_endosado]
+      properties:
+        desde: { type: string, format: date-time, description: La fecha pedida, en UTC. }
+        por_firmar: { type: integer, minimum: 0 }
+        registradas:
+          type: object
+          required: [endosos, avales]
+          properties:
+            endosos: { type: integer, minimum: 0 }
+            avales: { type: integer, minimum: 0 }
+        importe_endosado:
+          type: array
+          items: { $ref: './schemas/titulo-pagare.schema.json#/$defs/dinero' }
+
+    Lectura:
+      type: object
+      description: Lo que Titula leyó de una constancia (ADR-057). No se corrige; si algo está mal se vuelve a leer.
+      required: [id, tipo, motor, hash_documento, leida_en, origen, solicitud, persona, documento, advertencias]
+      properties:
+        id: { type: string, pattern: '^lc_[0-9A-HJKMNP-TV-Z]{26}$' }
+        tipo: { enum: [csf, constancia_curp] }
+        motor: { type: string, description: Versión del lector. }
+        hash_documento: { $ref: './schemas/titulo-pagare.schema.json#/$defs/hash' }
+        leida_en: { type: string, format: date-time }
+        origen:
+          enum: [cliente, liga]
+          description: "`cliente`: la subió el emisor; `liga`: la entregó la persona por una liga de datos."
+        solicitud:
+          type: [string, 'null']
+          description: La solicitud de datos por la que llegó (ADR-058), o null si la subió el emisor.
+        persona:
+          $ref: './schemas/titulo-pagare.schema.json#/$defs/persona'
+          description: Lista para el título. La persona moral lleva su denominación seguida del régimen de capital.
+        documento:
+          type: object
+          properties:
+            fecha_emision: { type: [string, 'null'], format: date }
+            estatus_padron: { type: [string, 'null'] }
+            idcif: { type: [string, 'null'] }
+            liga_sat: { type: [string, 'null'], format: uri }
+            razon_social: { type: string }
+            regimen_capital: { type: [string, 'null'] }
+            certificada: { type: boolean, description: Sólo en la constancia de la CURP. }
+            documento_probatorio:
+              enum: [acta_registro_civil, documento_migratorio, null]
+              description: Sólo en la constancia de la CURP. Con qué se registró la CURP, si la constancia lo dice.
+            fecha_constancia: { type: [string, 'null'], format: date }
+        advertencias:
+          type: array
+          description: Lo que conviene revisar antes de emitir (constancia de más de 3 meses, estatus distinto de activo, dígito verificador).
+          items: { type: string }
+
+    SolicitudDatos:
+      type: object
+      description: Una liga para que la persona entregue su constancia (ADR-058).
+      required: [id, estado, tipo_persona, creada_en, expira_en, entregada_en, lectura]
+      properties:
+        id: { type: string, pattern: '^sd_[0-9A-HJKMNP-TV-Z]{26}$' }
+        estado: { enum: [pendiente, entregada, vencida] }
+        tipo_persona: { enum: [fisica, moral] }
+        para: { type: [string, 'null'] }
+        creada_en: { type: string, format: date-time }
+        expira_en: { type: string, format: date-time }
+        entregada_en: { type: [string, 'null'], format: date-time }
+        lectura:
+          description: La lectura que la persona confirmó; null mientras no entregue.
+          oneOf:
+            - type: 'null'
+            - $ref: '#/components/schemas/Lectura'
+
+    Procedencia:
+      type: object
+      additionalProperties: false
+      description: |
+        De dónde salieron los datos de una persona del título (ADR-057). Con `lectura`, Titula leyó la constancia y la
+        persona tiene que coincidir con ella en tipo, RFC, CURP y nombre (la persona moral puede abreviar su régimen de
+        capital); si no, 422. Con `expediente`, el cliente declara su propio expediente y Titula lo anota sin
+        calificarlo. Queda en el evento `titulo.creado`.
+      required: [persona]
+      oneOf:
+        - required: [lectura]
+        - required: [expediente]
+      properties:
+        persona:
+          type: string
+          description: Ruta (JSON Pointer) de la persona dentro de este mismo cuerpo.
+          pattern: '^/(beneficiario|domiciliatario|(suscriptores/[0-9]|avalistas/[0-9]/firmante)/(persona|representante/persona))$'
+          examples: ['/suscriptores/0/persona']
+        lectura: { type: string, pattern: '^lc_[0-9A-HJKMNP-TV-Z]{26}$' }
+        expediente:
+          type: object
+          additionalProperties: false
+          required: [documento]
+          properties:
+            documento: { enum: [csf, constancia_curp, ine, pasaporte, acta_constitutiva, otro] }
+            hash: { $ref: './schemas/titulo-pagare.schema.json#/$defs/hash' }
+            referencia: { type: string, maxLength: 128, description: Identificador del expediente en el sistema del cliente. }
+
+    TipoDocumento:
+      type: string
+      enum: [poder, comprobante_pago, convenio, resolucion_judicial, constancia_firmeza, oficio_judicial, otro]
+
+    ReferenciaDocumento:
+      type: object
+      additionalProperties: false
+      required: [hash]
+      properties:
+        hash: { $ref: './schemas/titulo-pagare.schema.json#/$defs/hash' }
+
+    Documento:
+      type: object
+      required: [hash, tipo, tamano_bytes, subido_en]
+      properties:
+        hash: { $ref: './schemas/titulo-pagare.schema.json#/$defs/hash' }
+        tipo: { $ref: '#/components/schemas/TipoDocumento' }
+        nombre: { type: string }
+        tamano_bytes: { type: integer }
+        subido_en: { type: string, format: date-time }
+        revisado_en: { type: [string, 'null'], format: date-time, description: Cuándo salió limpio del antivirus en esta subida (ADR-110). Null si el ambiente no tiene antivirus. }
 
     PruebaInclusion:
       type: object
@@ -1189,10 +4412,46 @@ components:
         emitido_en: { type: [string, 'null'], format: date }
         cadena_integra: { type: boolean }
         ultimo_anclaje: { type: [string, 'null'], format: date-time }
+        hash_pdf_vigente:
+          description: >-
+            SHA-256 del PDF vigente, para dibujar la huella de la versión (ADR-049). Sólo en títulos ya emitidos: el
+            PDF firmado no se puede adivinar. No incluye la huella del título, que sale de datos adivinables en parte.
+          oneOf:
+            - type: 'null'
+            - $ref: './schemas/titulo-pagare.schema.json#/$defs/hash'
+        constancia_nom151:
+          description: >-
+            ADR-054. La constancia de conservación NOM-151 de la versión vigente del PDF: quién la emitió y cuándo.
+            Null si el título no se ha emitido o la constancia aún no llega. No incluye su folio ni las constancias
+            de versiones anteriores.
+          oneOf:
+            - type: 'null'
+            - type: object
+              required: [emitida_por, fecha, simulada]
+              properties:
+                emitida_por: { type: [string, 'null'] }
+                fecha: { type: [string, 'null'], format: date-time }
+                simulada:
+                  type: boolean
+                  description: Verdadero si la emitió el emisor simulado del sandbox, no un PSC acreditado.
+        cierre: { $ref: '#/components/schemas/CierrePublico' }
+
+    CierrePublico:
+      description: |
+        ADR-091. Cómo se cerró un título cancelado, sin decir el motivo exacto, el folio que lo sustituye ni la referencia.
+      oneOf:
+        - type: 'null'
+        - type: object
+          required: [clase, huella, sellado, fecha]
+          properties:
+            clase: { type: string, enum: [pagado, sustituido, cancelado] }
+            huella: { $ref: './schemas/titulo-pagare.schema.json#/$defs/hash' }
+            sellado: { type: boolean, description: Ya existe el PDF sellado y es la versión vigente. }
+            fecha: { type: string, format: date, description: 'La del último pago en `pagado`; en los demás, la de cancelación.' }
 
     Webhook:
       type: object
-      required: [id, url, tipos, activo]
+      required: [id, url, tipos, activo, estado, fallando_desde, pausado_en, avisos_pendientes, secreto_anterior_hasta]
       properties:
         id: { type: string }
         url: { type: string, format: uri }
@@ -1200,6 +4459,54 @@ components:
           type: array
           items: { type: string }
         activo: { type: boolean }
+        estado:
+          type: string
+          enum: [normal, fallando, pausado]
+          description: |
+            `fallando`: el último intento no se aceptó y Titula sigue reintentando. `pausado`: llevaba 72 horas sin
+            aceptar ninguno; se reactiva con `POST /v1/webhooks/{webhook_id}/reactivacion` (ADR-093).
+        fallando_desde: { type: [string, 'null'], format: date-time, description: Primer fallo desde la última entrega. }
+        pausado_en: { type: [string, 'null'], format: date-time }
+        avisos_pendientes: { type: integer, minimum: 0, description: Avisos que esperan entrega. }
+        secreto_anterior_hasta:
+          type: [string, 'null']
+          format: date-time
+          description: Hasta cuándo sirve también el secreto anterior, si se cambió hace poco.
+
+    ReceptorAvisos:
+      type: object
+      required: [id, url, creado_en]
+      properties:
+        id: { type: string, pattern: '^rr_[0-9A-HJKMNP-TV-Z]{26}$' }
+        url:
+          type: string
+          format: uri
+          description: Dirección para dar de alta como destino en `POST /v1/webhooks`.
+        creado_en: { type: string, format: date-time }
+
+    AvisoRecibido:
+      type: object
+      required: [id, recibido_en, firma_valida, cuerpo]
+      properties:
+        id: { type: string }
+        recibido_en: { type: string, format: date-time }
+        aviso_id:
+          type: [string, 'null']
+          description: Valor de `Titula-Aviso-Id`.
+        intento:
+          type: [integer, 'null']
+          description: Valor de `Titula-Intento`.
+        firma_valida:
+          type: boolean
+          description: '`Titula-Firma` coincide con el secreto de un destino activo de la organización con la URL del receptor, dentro de la tolerancia de 5 minutos.'
+        webhook_id:
+          type: [string, 'null']
+          description: Destino cuyo secreto validó la firma.
+        tipo_evento: { type: [string, 'null'] }
+        folio: { type: [string, 'null'] }
+        cuerpo:
+          type: object
+          description: El aviso tal como llegó.
 
     Aviso:
       type: object
@@ -1217,7 +4524,48 @@ components:
         ultimo_codigo:
           type: [integer, 'null']
           description: Último código HTTP recibido (0 si no hubo respuesta).
-        evento: { $ref: './schemas/evento.schema.json' }
+        evento:
+          description: De un título, o una alerta de consumo de tu organización (ADR-113), que no lleva folio ni secuencia.
+          oneOf:
+            - $ref: './schemas/evento.schema.json'
+            - $ref: '#/components/schemas/AvisoConsumo'
+
+    RepresentacionActo:
+      type: string
+      pattern: '^lp_[0-9A-HJKMNP-TV-Z]{26}$'
+      description: |
+        Lectura confirmada de la escritura y la boleta de la empresa que firma (ADR-112, ADR-114). Opcional. Titula comprueba
+        que sea de la misma empresa, la misma persona y el mismo poder, y que el importe no pase del límite del poder. El
+        expediente lleva entonces su constancia de representación.
+
+    AvisoConsumo:
+      description: |
+        ADR-113. Tu organización llegó al 80 % (`cerca`) o al 100 % (`alcanzado`) de los pagarés de su plan o de su tope de
+        gasto. Se manda una vez por mes, concepto y nivel; otra vez si cambia el límite. No es un evento de un título: no
+        está en ninguna cadena.
+      type: object
+      additionalProperties: false
+      required: [id, tipo, ocurrido_en, datos]
+      properties:
+        id: { type: string, pattern: '^al_[0-9A-HJKMNP-TV-Z]{26}$' }
+        tipo: { type: string, enum: [consumo.cerca, consumo.alcanzado] }
+        ocurrido_en: { type: string, format: date-time }
+        datos:
+          type: object
+          additionalProperties: false
+          required: [mes, concepto, usado, limite, plan, quedan_en_paquetes]
+          properties:
+            mes: { type: string, pattern: '^20[0-9]{2}-(0[1-9]|1[0-2])$' }
+            concepto:
+              type: string
+              enum: [titulos, tope_gasto]
+              description: '`titulos`: los que incluye el plan. `tope_gasto`: lo que se cobra por títulos adicionales.'
+            usado:
+              description: Un entero en `titulos`; pesos como texto en `tope_gasto`.
+              type: [integer, string]
+            limite: { type: [integer, string] }
+            plan: { type: [string, 'null'] }
+            quedan_en_paquetes: { type: integer, minimum: 0 }
 
     ConsultaJudicial:
       type: object
@@ -1230,8 +4578,10 @@ components:
           enum: [vigente, vencida, revocada]
         habilitada_por:
           type: string
-          enum: [emisor, tenedor, procurador, acreedor_prendario]
-          description: Papel en el título de quien la habilitó, al momento de habilitarla.
+          enum: [emisor, tenedor, procurador, acreedor_prendario, titula_por_oficio]
+          description: |
+            Papel en el título de quien la habilitó, al momento de habilitarla. `titula_por_oficio`: la abrió Titula
+            porque el juzgado la pidió por oficio (ADR-095).
         juzgado: { type: [string, 'null'] }
         expediente_judicial: { type: [string, 'null'] }
         creada_en: { type: string, format: date-time }
@@ -1246,6 +4596,89 @@ components:
           properties:
             total: { type: integer, minimum: 0 }
             ultimo: { type: [string, 'null'], format: date-time }
+
+    OficioJudicialEntrada:
+      type: object
+      additionalProperties: false
+      required: [folio, organo, expediente_judicial, numero_oficio, fecha_oficio, documento, comprobacion, comprobacion_detalle]
+      properties:
+        folio: { type: string }
+        organo: { type: string, maxLength: 200, description: Juzgado o tribunal que firma el oficio. }
+        expediente_judicial: { type: string, maxLength: 100 }
+        numero_oficio: { type: string, maxLength: 100 }
+        fecha_oficio: { type: string, format: date }
+        documento: { $ref: '#/components/schemas/ReferenciaDocumento' }
+        comprobacion:
+          type: string
+          enum: [firma_electronica, tribunal_electronico, llamada_al_juzgado, acudir_al_juzgado]
+          description: Cómo se comprobó que el oficio es auténtico.
+        comprobacion_detalle:
+          type: string
+          maxLength: 500
+          description: Con quién se habló y a qué teléfono del directorio oficial, o qué se validó.
+        vigencia_dias: { type: integer, minimum: 1, maximum: 365, default: 90 }
+        contestar_antes: { type: string, format: date, description: Hasta cuándo hay que contestar, según el oficio (ADR-106). }
+        reservado:
+          type: boolean
+          default: false
+          description: El oficio pide no avisar a las partes. La consulta no aparece en su lista.
+
+    OficioJudicial:
+      type: object
+      required: [id, folio, organo, expediente_judicial, numero_oficio, fecha_oficio, documento, comprobacion, comprobacion_detalle, vigencia_dias, reservado, estado, registrado_por, registrado_en]
+      properties:
+        id: { type: string, pattern: '^of_[0-9A-HJKMNP-TV-Z]{26}$' }
+        folio: { type: string }
+        organo: { type: string }
+        expediente_judicial: { type: string }
+        numero_oficio: { type: string }
+        fecha_oficio: { type: string, format: date }
+        documento: { $ref: './schemas/titulo-pagare.schema.json#/$defs/hash' }
+        comprobacion: { type: string }
+        comprobacion_detalle: { type: string }
+        vigencia_dias: { type: integer }
+        reservado: { type: boolean }
+        estado: { type: string, enum: [pendiente, aprobado, rechazado] }
+        motivo: { type: [string, 'null'] }
+        registrado_por: { type: string }
+        registrado_en: { type: string, format: date-time }
+        resuelto_por: { type: [string, 'null'] }
+        resuelto_en: { type: [string, 'null'], format: date-time }
+        consulta_id: { type: [string, 'null'] }
+        contestar_antes: { type: [string, 'null'], format: date, description: Hasta cuándo hay que contestarle al juzgado (ADR-106). }
+        registrado_por_nombre: { type: [string, 'null'], description: Null si ya no está en el equipo o Titula ID no contestó. }
+        resuelto_por_nombre: { type: [string, 'null'] }
+        lo_registre_yo: { type: boolean, description: Quien lo registró no puede resolverlo. }
+        titulo: { $ref: '#/components/schemas/TituloParaOficio' }
+        peligroso_desde: { type: [string, 'null'], format: date-time, description: Desde cuándo el antivirus reconoce algo peligroso en el archivo. Ya no se muestra, no se descarga y no se puede aprobar (ADR-111). }
+        descargas:
+          type: array
+          description: Quiénes descargaron el original, cada persona una vez, con su última fecha.
+          items:
+            type: object
+            required: [persona_nombre, descargado_en]
+            properties:
+              persona_nombre: { type: [string, 'null'], description: Null si ya no está en el equipo o Titula ID no contestó. }
+              descargado_en: { type: string, format: date-time }
+        consulta:
+          description: Cómo va el código del juzgado. Null si no se aprobó.
+          oneOf:
+            - type: 'null'
+            - $ref: '#/components/schemas/ConsultaJudicial'
+        codigo: { type: string, description: Sólo en la respuesta que aprueba. Se le entrega al juzgado con el oficio de contestación. }
+        url: { type: string, format: uri }
+
+    TituloParaOficio:
+      type: object
+      required: [folio, estado, importe, beneficiario, suscriptores, vencimiento, fecha_suscripcion]
+      properties:
+        folio: { type: string }
+        estado: { type: string }
+        importe: { $ref: './schemas/titulo-pagare.schema.json#/$defs/dinero' }
+        beneficiario: { type: string }
+        suscriptores: { type: array, items: { type: string } }
+        vencimiento: { type: [string, 'null'], format: date }
+        fecha_suscripcion: { type: string, format: date }
 
     ConsultaJudicialCreada:
       allOf:
@@ -1276,7 +4709,7 @@ components:
           required: [id, habilitada_por, creada_en, expira_en]
           properties:
             id: { type: string }
-            habilitada_por: { type: string, enum: [emisor, tenedor, procurador, acreedor_prendario] }
+            habilitada_por: { type: string, enum: [emisor, tenedor, procurador, acreedor_prendario, titula_por_oficio] }
             juzgado: { type: [string, 'null'] }
             expediente_judicial: { type: [string, 'null'] }
             creada_en: { type: string, format: date-time }

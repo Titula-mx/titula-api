@@ -64,6 +64,8 @@ def verificar(ruta: Path, raices_ruta: Path | None = None) -> dict:
     return {
         "folio": eventos[0].get("folio") if eventos else None,
         "estado": calc["estado"] if calc else None,
+        # ADR-091: recalculado con los eventos; debe ser la huella que dibuja el sello.
+        "cierre": {k: calc["cierre"][k] for k in ("clase", "huella")} if calc and calc["cierre"] else None,
         "cadena": {"integra": integra, "detalle": detalle, "eventos": len(eventos)},
         "anclaje": {"eventos_anclados": len(pruebas), "eventos_sin_anclar": len(eventos) - len(pruebas),
                     "pruebas_validas": sum(r["valida"] for r in resultados),

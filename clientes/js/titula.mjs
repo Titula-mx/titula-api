@@ -30,8 +30,15 @@ function op(metodo, ruta, extra = {}) {
 // Una entrada por operationId de spec/openapi.yaml. tests/test_cliente_js.py compara esta lista con la especificación.
 export const OPERACIONES = Object.freeze({
   listarPlantillas: op("GET", "/v1/plantillas"),
+  obtenerTextoPlantilla: op("GET", "/v1/plantillas/{plantilla_id}/texto"),
+  listarPlantillasCliente: op("GET", "/v1/plantillas-cliente"),
+  crearPlantillaCliente: op("POST", "/v1/plantillas-cliente"),
+  obtenerPlantillaCliente: op("GET", "/v1/plantillas-cliente/{plantilla_id}"),
+  aceptarPlantillaCliente: op("POST", "/v1/plantillas-cliente/{plantilla_id}/versiones/{version}/aceptacion"),
+  retirarPlantillaCliente: op("POST", "/v1/plantillas-cliente/{plantilla_id}/retiro"),
   crearTitulo: op("POST", "/v1/titulos", { idempotencia: true }),
   listarTitulos: op("GET", "/v1/titulos"),
+  resumenCartera: op("GET", "/v1/cartera/resumen"),
   obtenerTitulo: op("GET", "/v1/titulos/{folio}"),
   crearSesionFirma: op("POST", "/v1/titulos/{folio}/sesiones-firma", { idempotencia: true }),
   anularTitulo: op("POST", "/v1/titulos/{folio}/anulacion", { idempotencia: true }),
@@ -39,23 +46,86 @@ export const OPERACIONES = Object.freeze({
   endosarTitulo: op("POST", "/v1/titulos/{folio}/endosos", { idempotencia: true }),
   registrarPago: op("POST", "/v1/titulos/{folio}/pagos", { idempotencia: true }),
   cancelarTitulo: op("POST", "/v1/titulos/{folio}/cancelacion", { idempotencia: true }),
+  revisarCancelacion: op("POST", "/v1/titulos/{folio}/cancelacion/revision", { idempotencia: true }),
+  listarOperacionesDelTitulo: op("GET", "/v1/titulos/{folio}/operaciones"),
+  listarOperaciones: op("GET", "/v1/operaciones"),
+  resumenOperaciones: op("GET", "/v1/operaciones/resumen"),
+  subirDocumento: op("POST", "/v1/documentos", { idempotencia: true }),
+  leerConstancia: op("POST", "/v1/lecturas", { idempotencia: true }),
+  obtenerLectura: op("GET", "/v1/lecturas/{lectura_id}"),
+  leerPoder: op("POST", "/v1/lecturas-poder", { idempotencia: true }),
+  listarLecturasPoder: op("GET", "/v1/lecturas-poder"),
+  obtenerLecturaPoder: op("GET", "/v1/lecturas-poder/{lectura_id}"),
+  confirmarLecturaPoder: op("POST", "/v1/lecturas-poder/{lectura_id}/confirmacion", { idempotencia: true }),
+  crearSolicitudDatos: op("POST", "/v1/solicitudes-datos", { idempotencia: true }),
+  obtenerSolicitudDatos: op("GET", "/v1/solicitudes-datos/{solicitud_id}"),
   listarEventos: op("GET", "/v1/titulos/{folio}/eventos"),
   obtenerPruebaInclusion: op("GET", "/v1/titulos/{folio}/eventos/{evento_id}/prueba-inclusion"),
   descargarExpediente: op("GET", "/v1/titulos/{folio}/expediente", { respuesta: "binaria" }),
+  obtenerAdeudo: op("GET", "/v1/titulos/{folio}/adeudo"),
+  descargarPaqueteDemanda: op("GET", "/v1/titulos/{folio}/paquete-demanda", { respuesta: "binaria" }),
   descargarDocumento: op("GET", "/v1/titulos/{folio}/documento", { respuesta: "binaria" }),
+  descargarConstanciaCierre: op("GET", "/v1/titulos/{folio}/constancia-cierre", { respuesta: "binaria" }),
   crearConsultaJudicial: op("POST", "/v1/titulos/{folio}/consultas-judiciales", { idempotencia: true }),
   listarConsultasJudiciales: op("GET", "/v1/titulos/{folio}/consultas-judiciales"),
   revocarConsultaJudicial: op("POST", "/v1/titulos/{folio}/consultas-judiciales/{consulta_id}/revocacion", {
     idempotencia: true,
   }),
+  listarConsultasJudicialesDeLaOrganizacion: op("GET", "/v1/consultas-judiciales"),
   consultarTituloJudicial: op("GET", "/v1/consultas-judiciales/{codigo}", { publica: true }),
+  listarOficiosJudiciales: op("GET", "/v1/oficios-judiciales"),
+  registrarOficioJudicial: op("POST", "/v1/oficios-judiciales", { idempotencia: true }),
+  obtenerTituloParaOficio: op("GET", "/v1/oficios-judiciales/titulos/{folio}"),
+  descargarOficioJudicial: op("GET", "/v1/oficios-judiciales/{oficio_id}/documento", { respuesta: "binaria" }),
+  verPaginaOficioJudicial: op("GET", "/v1/oficios-judiciales/{oficio_id}/paginas/{pagina}", { respuesta: "binaria" }),
+  resolverOficioJudicial: op("POST", "/v1/oficios-judiciales/{oficio_id}/resolucion", { idempotencia: true }),
+  listarLotes: op("GET", "/v1/lotes"),
   cerrarLoteSandbox: op("POST", "/v1/sandbox/lotes"),
+  prepararReceptorAvisos: op("POST", "/v1/sandbox/receptor-avisos"),
+  listarAvisosRecibidos: op("GET", "/v1/sandbox/receptor-avisos/recibidos"),
+  recibirAvisoPrueba: op("POST", "/v1/sandbox/receptor-avisos/{receptor_id}", { publica: true }),
   verificarFolio: op("GET", "/v1/verificacion/{folio}", { publica: true }),
   verificarArchivo: op("POST", "/v1/verificacion/archivo", { publica: true }),
   registrarWebhook: op("POST", "/v1/webhooks"),
   listarWebhooks: op("GET", "/v1/webhooks"),
   eliminarWebhook: op("DELETE", "/v1/webhooks/{webhook_id}"),
+  cambiarSecretoWebhook: op("POST", "/v1/webhooks/{webhook_id}/secreto"),
+  reactivarWebhook: op("POST", "/v1/webhooks/{webhook_id}/reactivacion"),
   listarAvisos: op("GET", "/v1/avisos"),
+  listarPersonas: op("GET", "/v1/organizacion/personas"),
+  invitarPersona: op("POST", "/v1/organizacion/personas", { idempotencia: true }),
+  cambiarRolesPersona: op("PUT", "/v1/organizacion/personas/{persona_id}/roles"),
+  quitarAccesoPersona: op("DELETE", "/v1/organizacion/personas/{persona_id}/roles"),
+  restablecerAccesoPersona: op("POST", "/v1/organizacion/personas/{persona_id}/restablecimiento"),
+  obtenerMiAcceso: op("GET", "/v1/mi-acceso"),
+  quitarFormaDeAcceso: op("DELETE", "/v1/mi-acceso/formas/{forma_id}"),
+  cerrarMisOtrasSesiones: op("POST", "/v1/mi-acceso/cierre-sesiones"),
+  pedirAyudaConMiAcceso: op("POST", "/v1/acceso/ayuda", { publica: true }),
+  obtenerPoliticas: op("GET", "/v1/organizacion/politicas"),
+  cambiarDobleAprobacion: op("PUT", "/v1/organizacion/politicas/doble-aprobacion"),
+  cambiarVerificarIdentidad: op("PUT", "/v1/organizacion/politicas/verificar-identidad"),
+  obtenerPlan: op("GET", "/v1/organizacion/plan"),
+  obtenerConsumo: op("GET", "/v1/organizacion/consumo"),
+  obtenerDetalleConsumo: op("GET", "/v1/organizacion/consumo/detalle"),
+  listarPlanes: op("GET", "/v1/planes"),
+  ponerTopeGasto: op("PUT", "/v1/organizacion/tope-gasto"),
+  obtenerMarca: op("GET", "/v1/organizacion/marca"),
+  obtenerOferta: op("GET", "/v1/contratacion/oferta", { publica: true }),
+  crearContratacion: op("POST", "/v1/contrataciones", { publica: true }),
+  obtenerContratacion: op("GET", "/v1/contrataciones/{token}", { publica: true }),
+  cambiarPlanContratacion: op("PUT", "/v1/contrataciones/{token}/plan", { publica: true }),
+  ponerEmpresaContratacion: op("PUT", "/v1/contrataciones/{token}/empresa", { publica: true }),
+  cambiarCorreoContratacion: op("PUT", "/v1/contrataciones/{token}/correo", { publica: true }),
+  verificarIdentidadContratacion: op("POST", "/v1/contrataciones/{token}/identidad", { publica: true }),
+  obtenerRecuperacion: op("GET", "/v1/recuperaciones/{token}", { publica: true }),
+  verificarIdentidadRecuperacion: op("POST", "/v1/recuperaciones/{token}/identidad", { publica: true }),
+  terminarRecuperacion: op("POST", "/v1/recuperaciones/{token}/acceso", { publica: true }),
+  detenerRecuperacion: op("POST", "/v1/recuperaciones/{token}/detencion", { publica: true }),
+  pagarContratacion: op("POST", "/v1/contrataciones/{token}/cobro", { publica: true }),
+  listarCompras: op("GET", "/v1/organizacion/compras"),
+  comprar: op("POST", "/v1/organizacion/compras", { idempotencia: true }),
+  crearMarca: op("POST", "/v1/organizacion/marca", { idempotencia: true }),
+  descargarLogoMarca: op("GET", "/v1/organizacion/marca/{version}/logo", { respuesta: "binaria" }),
 });
 
 /** Error de la API (RFC 9457) o de red. `estado` 0 = no hubo respuesta. Nunca lleva el token. */
@@ -110,8 +180,11 @@ export class ErrorUso extends Error {
  * @typedef {object} ArgsOperacion
  * @property {string} [folio]  Folio del título (parámetro de ruta).
  * @property {string} [evento_id]  Parámetro de ruta de obtenerPruebaInclusion.
- * @property {string} [webhook_id]  Parámetro de ruta de eliminarWebhook.
+ * @property {string} [webhook_id]  Parámetro de ruta de eliminarWebhook, cambiarSecretoWebhook y reactivarWebhook.
+ * @property {string} [persona_id]  Parámetro de ruta de cambiarRolesPersona y quitarAccesoPersona.
  * @property {string} [consulta_id]  Parámetro de ruta de revocarConsultaJudicial.
+ * @property {string} [oficio_id]  Parámetro de ruta de descargarOficioJudicial, verPaginaOficioJudicial y resolverOficioJudicial.
+ * @property {number} [pagina]  Parámetro de ruta de verPaginaOficioJudicial, desde 1.
  * @property {string} [codigo]  Código de consulta judicial (consultarTituloJudicial).
  * @property {Record<string, string|number|boolean|null|undefined>} [consulta]  Parámetros de consulta.
  * @property {object} [cuerpo]  Cuerpo JSON. Todo `monto` va como texto decimal.
@@ -142,30 +215,100 @@ export class ErrorUso extends Error {
  * @property {(nombre: string, args?: ArgsOperacion) => Promise<any>} llamar  Llama una operación por su operationId.
  * @property {string} version  Versión del cliente.
  * @property {Operacion} listarPlantillas
+ * @property {Operacion} obtenerTextoPlantilla
+ * @property {Operacion} listarPlantillasCliente  Plantillas con estipulaciones de la organización (ADR-074).
+ * @property {Operacion} crearPlantillaCliente  Sólo personas con organizacion:administrar; corre la revisión (ADR-074).
+ * @property {Operacion} obtenerPlantillaCliente  Con todas sus versiones (ADR-074).
+ * @property {Operacion} aceptarPlantillaCliente  Una persona declara que revisó las recomendaciones (ADR-074).
+ * @property {Operacion} retirarPlantillaCliente  Deja de ofrecerse para emitir (ADR-074).
  * @property {Operacion} crearTitulo  Exige `idempotencia`.
  * @property {Operacion} listarTitulos
+ * @property {Operacion} resumenCartera  Cartera vigente agrupada por quién la tiene, o por emisor.
  * @property {Operacion} obtenerTitulo
  * @property {Operacion} crearSesionFirma  Exige `idempotencia`.
  * @property {Operacion} anularTitulo  Exige `idempotencia`.
  * @property {Operacion} agregarAval  Exige `idempotencia`.
  * @property {Operacion} endosarTitulo  Exige `idempotencia`.
  * @property {Operacion} registrarPago  Exige `idempotencia`.
- * @property {Operacion} cancelarTitulo  Exige `idempotencia`.
+ * @property {Operacion} cancelarTitulo  Exige `idempotencia`. Por resolución judicial registra una solicitud (202).
+ * @property {Operacion} revisarCancelacion  Exige `idempotencia`. Sólo una persona distinta de quien pidió (ADR-039, ADR-070).
+ * @property {Operacion} listarOperacionesDelTitulo  Avales y endosos del título que inició este cliente (ADR-041).
+ * @property {Operacion} listarOperaciones  Avales y endosos que inició este cliente en todos sus títulos (ADR-041).
+ * @property {Operacion} resumenOperaciones  Por firmar, registradas desde una fecha e importe endosado (ADR-060).
+ * @property {Operacion} subirDocumento  Exige `idempotencia`. PDF en base64: poder o evidencia (ADR-038).
+ * @property {Operacion} leerConstancia  Exige `idempotencia`. CSF o constancia de la CURP en base64; devuelve la persona leída (ADR-057).
+ * @property {Operacion} obtenerLectura
+ * @property {Operacion} listarLecturasPoder  Con `consulta: { rfc }`. Las confirmadas que todavía se pueden citar (ADR-114).
+ * @property {Operacion} leerPoder  Exige `idempotencia`. Lee la escritura y la boleta ya subidas; espera hasta dos minutos (ADR-112).
+ * @property {Operacion} obtenerLecturaPoder
+ * @property {Operacion} confirmarLecturaPoder  Exige `idempotencia`. Una persona declara que las facultades bastan (ADR-112).
+ * @property {Operacion} crearSolicitudDatos  Exige `idempotencia`. Liga para que la persona entregue su constancia (ADR-058); la `url` sólo viene aquí.
+ * @property {Operacion} obtenerSolicitudDatos
  * @property {Operacion} listarEventos
  * @property {Operacion} obtenerPruebaInclusion
  * @property {OperacionDescarga} descargarExpediente  ZIP del expediente.
+ * @property {Operacion} obtenerAdeudo  Lo que se debe de un título vencido, a una fecha (ADR-081).
+ * @property {OperacionDescarga} descargarPaqueteDemanda  ZIP del expediente con la ficha para el abogado y la liquidación del pagaré (ADR-081 y 090).
  * @property {OperacionDescarga} descargarDocumento  PDF vigente del título.
+ * @property {OperacionDescarga} descargarConstanciaCierre  PDF con el cierre de un título cancelado (ADR-091).
  * @property {Operacion} crearConsultaJudicial  Exige `idempotencia`. El código se muestra sólo en la respuesta.
  * @property {Operacion} listarConsultasJudiciales
  * @property {Operacion} revocarConsultaJudicial  Exige `idempotencia`.
+ * @property {Operacion} listarConsultasJudicialesDeLaOrganizacion  Los códigos que habilitó tu organización.
  * @property {Operacion} consultarTituloJudicial  Pública: la usa el juzgado con el código.
+ * @property {Operacion} listarOficiosJudiciales  Sólo el equipo de Titula (ADR-095).
+ * @property {Operacion} registrarOficioJudicial  Sólo el equipo de Titula. Exige `idempotencia`.
+ * @property {Operacion} obtenerTituloParaOficio  Sólo el equipo de Titula. Comprueba el folio que cita un oficio (ADR-106).
+ * @property {OperacionDescarga} descargarOficioJudicial  Sólo el equipo de Titula. PDF original del oficio; queda anotado quién lo descargó.
+ * @property {OperacionDescarga} verPaginaOficioJudicial  Sólo el equipo de Titula. Una página del oficio como imagen (ADR-111); `paginas` dice cuántas hay.
+ * @property {Operacion} resolverOficioJudicial  Sólo el equipo de Titula. Exige `idempotencia`.
+ * @property {Operacion} listarLotes  Lotes cerrados y el estado de sus anclajes.
  * @property {Operacion} cerrarLoteSandbox  Sólo en el sandbox.
+ * @property {Operacion} prepararReceptorAvisos  Sólo en el sandbox: receptor de avisos de prueba (ADR-045).
+ * @property {Operacion} listarAvisosRecibidos  Sólo en el sandbox: lo que recibió el receptor de prueba.
+ * @property {Operacion} recibirAvisoPrueba  Sólo en el sandbox; la llama Titula, como a cualquier destino.
  * @property {Operacion} verificarFolio  Pública: no necesita credenciales.
  * @property {Operacion} verificarArchivo  Pública: no necesita credenciales.
  * @property {Operacion} registrarWebhook
  * @property {Operacion} listarWebhooks
  * @property {Operacion} eliminarWebhook
+ * @property {Operacion} cambiarSecretoWebhook  El secreto nuevo se muestra sólo en la respuesta (ADR-093).
+ * @property {Operacion} reactivarWebhook  Quita la pausa y manda lo que esperaba (ADR-093).
  * @property {Operacion} listarAvisos
+ * @property {Operacion} listarPersonas  Sólo personas, con su propia cuenta (ADR-047).
+ * @property {Operacion} invitarPersona  Sólo personas (ADR-047).
+ * @property {Operacion} cambiarRolesPersona  Sólo personas (ADR-047).
+ * @property {Operacion} quitarAccesoPersona  Sólo personas (ADR-047).
+ * @property {Operacion} restablecerAccesoPersona  Para quien perdió su segundo factor. Sólo personas (ADR-102).
+ * @property {Operacion} obtenerMiAcceso  Mis formas de entrar y mis sesiones. Sólo personas (ADR-102).
+ * @property {Operacion} quitarFormaDeAcceso  Sólo personas (ADR-102).
+ * @property {Operacion} cerrarMisOtrasSesiones  Sólo personas (ADR-102).
+ * @property {Operacion} pedirAyudaConMiAcceso  Pública, sin token (ADR-102).
+ * @property {Operacion} obtenerPoliticas  Políticas de control de la organización (ADR-070).
+ * @property {Operacion} cambiarDobleAprobacion  Sólo personas con organizacion:administrar (ADR-070).
+ * @property {Operacion} cambiarVerificarIdentidad  Sólo personas con organizacion:administrar (ADR-097).
+ * @property {Operacion} obtenerPlan  El plan y lo que incluye (ADR-096).
+ * @property {Operacion} obtenerConsumo  Lo usado en un mes y lo que se cobra aparte (ADR-096).
+ * @property {Operacion} obtenerDetalleConsumo  El consumo del mes, folio por folio (ADR-096).
+ * @property {Operacion} listarPlanes  Planes y paquetes en venta (ADR-096).
+ * @property {Operacion} ponerTopeGasto  Sólo personas con organizacion:administrar (ADR-096).
+ * @property {Operacion} obtenerOferta  Pública: los planes para quien no es cliente (ADR-098).
+ * @property {Operacion} crearContratacion  Pública. El `token` sólo viene aquí (ADR-098).
+ * @property {Operacion} obtenerContratacion  Con el `token` de la contratación (ADR-098).
+ * @property {Operacion} cambiarPlanContratacion  Antes de firmar (ADR-098).
+ * @property {Operacion} ponerEmpresaContratacion  Con la constancia fiscal; en el sandbox, `ejemplo: true` (ADR-098).
+ * @property {Operacion} cambiarCorreoContratacion  Si el correo ya tiene cuenta en otra organización (ADR-101).
+ * @property {Operacion} pagarContratacion  Devuelve la página de pago en `cobro.url_pago` (ADR-098).
+ * @property {Operacion} verificarIdentidadContratacion  Pública, con el secreto de la contratación (ADR-103).
+ * @property {Operacion} obtenerRecuperacion  Pública, con el secreto del correo (ADR-103).
+ * @property {Operacion} verificarIdentidadRecuperacion  Pública, con el secreto del correo (ADR-103).
+ * @property {Operacion} terminarRecuperacion  Pública, con el secreto del correo (ADR-103).
+ * @property {Operacion} detenerRecuperacion  Pública, con el secreto para detener (ADR-103).
+ * @property {Operacion} listarCompras  Paquetes y cambios de plan (ADR-098).
+ * @property {Operacion} comprar  Sólo personas con organizacion:administrar. Exige `idempotencia` (ADR-098).
+ * @property {Operacion} obtenerMarca  La marca de la organización (ADR-051).
+ * @property {Operacion} crearMarca  Sólo personas con organizacion:administrar. Exige `idempotencia` (ADR-051).
+ * @property {OperacionDescarga} descargarLogoMarca  PNG de una versión de la marca (ADR-051).
  */
 
 /**
@@ -184,7 +327,8 @@ export class ErrorUso extends Error {
  */
 
 /**
- * Evento de un título, como lo describe spec/schemas/evento.schema.json.
+ * Evento de un título, como lo describe spec/schemas/evento.schema.json. En una alerta de consumo (`consumo.cerca`,
+ * `consumo.alcanzado`; ADR-113) sólo vienen `id`, `tipo`, `ocurrido_en` y `datos`.
  * @typedef {object} EventoTitulo
  * @property {string} id
  * @property {string} tipo  P. ej. "titulo.emitido".
@@ -505,7 +649,7 @@ export function crearCliente(opciones = /** @type {OpcionesCliente} */ ({})) {
 
   /**
    * Llama una operación por su operationId.
-   * args: parámetros de ruta por nombre (folio, evento_id, webhook_id, consulta_id, codigo), `consulta`, `cuerpo`, `formulario`
+   * args: parámetros de ruta por nombre (folio, evento_id, webhook_id, consulta_id, oficio_id, codigo, persona_id), `consulta`, `cuerpo`, `formulario`
    * (FormData, sólo verificarArchivo) e `idempotencia`.
    * Devuelve el JSON; en descargas, { contenido: Uint8Array, tipo }; en 204, null.
    *
@@ -604,7 +748,10 @@ async function procesar(nombre, o, r) {
     throw new ErrorTitula(nombre, r.status, problema);
   }
   if (r.status === 204) return null;
-  if (o.respuesta === "binaria") return { contenido: new Uint8Array(await r.arrayBuffer()), tipo };
+  if (o.respuesta === "binaria") {
+    const paginas = Number(r.headers.get("Titula-Paginas"));
+    return { contenido: new Uint8Array(await r.arrayBuffer()), tipo, ...(paginas ? { paginas } : {}) };
+  }
   return r.json();
 }
 

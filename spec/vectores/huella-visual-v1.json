@@ -1,0 +1,405 @@
+{
+  "version": 1,
+  "descripcion": "Vectores de prueba de la huella visual v1 (spec/huella-visual.md). No se modifican: un cambio de algoritmo es una versión nueva con vectores nuevos.",
+  "tabla_senos": {
+    "n": 2048,
+    "bits": 14,
+    "sha256_int16_be": "e21ea852f8b7553a2fb1b2a673bbd2178425270e53925760ef74277616b98f2e",
+    "suma": 0,
+    "suma_k_por_seno": -10937063424,
+    "suma_cuadrados": 274879168324
+  },
+  "vectores": [
+    {
+      "descripcion": "SHA-256 de la cadena vacía",
+      "huella": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "curvas": [
+        {
+          "R": 26,
+          "r": 15,
+          "d": 21,
+          "giro": 613,
+          "radio": 960
+        },
+        {
+          "R": 20,
+          "r": 13,
+          "d": 21,
+          "giro": 1328,
+          "radio": 867
+        },
+        {
+          "R": 26,
+          "r": 15,
+          "d": 9,
+          "giro": 33,
+          "radio": 774
+        },
+        {
+          "R": 17,
+          "r": 5,
+          "d": 9,
+          "giro": 1037,
+          "radio": 680
+        },
+        {
+          "R": 20,
+          "r": 13,
+          "d": 5,
+          "giro": 1830,
+          "radio": 587
+        },
+        {
+          "R": 24,
+          "r": 7,
+          "d": 11,
+          "giro": 1650,
+          "radio": 494
+        }
+      ],
+      "puntos_por_curva": [
+        2048,
+        2048,
+        2048,
+        2048,
+        2048,
+        2048
+      ],
+      "primeros_puntos": [
+        [
+          -293,
+          914
+        ],
+        [
+          -287,
+          915
+        ],
+        [
+          -280,
+          915
+        ],
+        [
+          -273,
+          914
+        ]
+      ],
+      "sha256_canonica": "560912b88bec90c3a125296c6efc17d590ce866aea335bb6955da782f11b2bdd"
+    },
+    {
+      "descripcion": "El mismo valor con el último bit cambiado",
+      "huella": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b854",
+      "curvas": [
+        {
+          "R": 32,
+          "r": 23,
+          "d": 7,
+          "giro": 1145,
+          "radio": 960
+        },
+        {
+          "R": 28,
+          "r": 19,
+          "d": 33,
+          "giro": 214,
+          "radio": 880
+        },
+        {
+          "R": 24,
+          "r": 13,
+          "d": 11,
+          "giro": 1101,
+          "radio": 800
+        },
+        {
+          "R": 28,
+          "r": 23,
+          "d": 39,
+          "giro": 874,
+          "radio": 720
+        },
+        {
+          "R": 24,
+          "r": 11,
+          "d": 7,
+          "giro": 535,
+          "radio": 640
+        },
+        {
+          "R": 18,
+          "r": 5,
+          "d": 10,
+          "giro": 358,
+          "radio": 560
+        },
+        {
+          "R": 30,
+          "r": 23,
+          "d": 42,
+          "giro": 1102,
+          "radio": 480
+        }
+      ],
+      "puntos_por_curva": [
+        2048,
+        2048,
+        2048,
+        2048,
+        2048,
+        2048,
+        2048
+      ],
+      "primeros_puntos": [
+        [
+          -895,
+          -348
+        ],
+        [
+          -884,
+          -372
+        ],
+        [
+          -870,
+          -395
+        ],
+        [
+          -853,
+          -417
+        ]
+      ],
+      "sha256_canonica": "51f94ba98220b62d68916b70ba07f11fff2a78a9ea5d381055fb7dcb8cbcd5a6"
+    },
+    {
+      "descripcion": "32 bytes en cero",
+      "huella": "0000000000000000000000000000000000000000000000000000000000000000",
+      "curvas": [
+        {
+          "R": 29,
+          "r": 18,
+          "d": 35,
+          "giro": 952,
+          "radio": 960
+        },
+        {
+          "R": 23,
+          "r": 16,
+          "d": 22,
+          "giro": 699,
+          "radio": 867
+        },
+        {
+          "R": 19,
+          "r": 5,
+          "d": 6,
+          "giro": 1743,
+          "radio": 774
+        },
+        {
+          "R": 16,
+          "r": 7,
+          "d": 8,
+          "giro": 1740,
+          "radio": 680
+        },
+        {
+          "R": 30,
+          "r": 17,
+          "d": 25,
+          "giro": 577,
+          "radio": 587
+        },
+        {
+          "R": 29,
+          "r": 13,
+          "d": 22,
+          "giro": 1500,
+          "radio": 494
+        }
+      ],
+      "puntos_por_curva": [
+        2048,
+        2048,
+        2048,
+        2048,
+        2048,
+        2048
+      ],
+      "primeros_puntos": [
+        [
+          -937,
+          210
+        ],
+        [
+          -933,
+          222
+        ],
+        [
+          -928,
+          233
+        ],
+        [
+          -922,
+          244
+        ]
+      ],
+      "sha256_canonica": "9c65da1c780ca6c531fc3b5edd518527be10f2a8360c72b935949b06ac938062"
+    },
+    {
+      "descripcion": "32 bytes en 0xff",
+      "huella": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "curvas": [
+        {
+          "R": 16,
+          "r": 9,
+          "d": 11,
+          "giro": 311,
+          "radio": 960
+        },
+        {
+          "R": 25,
+          "r": 3,
+          "d": 1,
+          "giro": 666,
+          "radio": 848
+        },
+        {
+          "R": 31,
+          "r": 11,
+          "d": 15,
+          "giro": 1216,
+          "radio": 736
+        },
+        {
+          "R": 19,
+          "r": 3,
+          "d": 1,
+          "giro": 1863,
+          "radio": 624
+        },
+        {
+          "R": 24,
+          "r": 17,
+          "d": 24,
+          "giro": 907,
+          "radio": 512
+        }
+      ],
+      "puntos_por_curva": [
+        2048,
+        2048,
+        2048,
+        2048,
+        2048
+      ],
+      "primeros_puntos": [
+        [
+          555,
+          783
+        ],
+        [
+          557,
+          782
+        ],
+        [
+          558,
+          780
+        ],
+        [
+          559,
+          777
+        ]
+      ],
+      "sha256_canonica": "8468cd9d970667770fbf4499966f3d0e00f001dd41d317358406442e2071435f"
+    },
+    {
+      "descripcion": "SHA-256 del texto «Titula»",
+      "huella": "b52f5c53501f29ec237abd307249ae4bc895760bf09e893082538e440869ff07",
+      "curvas": [
+        {
+          "R": 20,
+          "r": 9,
+          "d": 11,
+          "giro": 104,
+          "radio": 960
+        },
+        {
+          "R": 17,
+          "r": 6,
+          "d": 10,
+          "giro": 2014,
+          "radio": 890
+        },
+        {
+          "R": 30,
+          "r": 23,
+          "d": 42,
+          "giro": 883,
+          "radio": 820
+        },
+        {
+          "R": 35,
+          "r": 3,
+          "d": 3,
+          "giro": 1608,
+          "radio": 750
+        },
+        {
+          "R": 21,
+          "r": 10,
+          "d": 17,
+          "giro": 436,
+          "radio": 680
+        },
+        {
+          "R": 24,
+          "r": 5,
+          "d": 3,
+          "giro": 967,
+          "radio": 610
+        },
+        {
+          "R": 17,
+          "r": 3,
+          "d": 6,
+          "giro": 636,
+          "radio": 540
+        },
+        {
+          "R": 23,
+          "r": 14,
+          "d": 21,
+          "giro": 75,
+          "radio": 470
+        }
+      ],
+      "puntos_por_curva": [
+        2048,
+        2048,
+        2048,
+        1996,
+        2048,
+        2048,
+        2048,
+        2048
+      ],
+      "primeros_puntos": [
+        [
+          912,
+          301
+        ],
+        [
+          912,
+          298
+        ],
+        [
+          912,
+          295
+        ],
+        [
+          910,
+          291
+        ]
+      ],
+      "sha256_canonica": "f07ae1eacfc0d755d06ad9c03e65637ad95b6d317539da0c5ee733608ca472c5"
+    }
+  ]
+}

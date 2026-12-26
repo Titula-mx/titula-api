@@ -1,6 +1,6 @@
 {
   "formato": "titula.paquete-publico/1",
-  "commit_titula_core": "212bd2499d2e2e02d03083dc91f05b3fcd048628",
+  "commit_titula_core": "bcedef7f7e36617099da62048ad3a61fa7af62be",
   "version_api": "0.1.0",
   "archivos": {
     ".github/workflows/comprobar.yml": {
@@ -24,28 +24,32 @@
       "bytes": 3136
     },
     "clientes/GUIA.md": {
-      "sha256": "da20d38d28aef885254bd87879298ba61bff938a76734dba1c7d75307b120af4",
-      "bytes": 12203
+      "sha256": "f7ae4b8d909fb5b07c677af04df7c2124bcba815abf9ee4573a6c3c7bd5dd9db",
+      "bytes": 20834
     },
     "clientes/js/LEEME.md": {
       "sha256": "d86759be44d3b9ca4a729651104f37c75057d18aad50fc8580a8415986fcaf8f",
       "bytes": 4766
     },
     "clientes/js/titula.mjs": {
-      "sha256": "d03ff10bfb03918262943c74c80ecc78c48dd251fccc091b9832b03384076392",
-      "bytes": 28175
+      "sha256": "a56b2311cb5e5614d2cbdf280fe9e9f50a7341212536048f6bf554733a64ae0f",
+      "bytes": 41368
     },
     "herramientas/token_zitadel.py": {
       "sha256": "a6f411b9da28543a8a32475c5f052347ef735f6a16bfa8cad258418e48827cbf",
       "bytes": 3692
     },
     "herramientas/zitadel-sandbox.json": {
-      "sha256": "50207927b42d6ea8d3706c2f6364c11eb0c16cc12ca0b89b3628e8b3ec8874d0",
-      "bytes": 2123
+      "sha256": "714554bb3d0d049076eda5a981159215ed801a264282d3a16835daf592956e70",
+      "bytes": 228
+    },
+    "spec/cierre.md": {
+      "sha256": "74eaf653af92d966022cc767a8c65db8b3c23bf091d299edbb5bfc8b6412efa0",
+      "bytes": 2754
     },
     "spec/decisiones.md": {
-      "sha256": "8898ab155860f442a70261cf0d96458295d584fd1a3634c8f24c31c2729d23d5",
-      "bytes": 6535
+      "sha256": "ae65c1454934ca1c1197ee1d846c8142aad535e70807d07edf2f77e10bbc6466",
+      "bytes": 33434
     },
     "spec/ejemplos/eventos-ejemplo.json": {
       "sha256": "fd429180f69a1e438b288f8782102cf7e42c5da21295103057ece471407229d1",
@@ -60,28 +64,40 @@
       "bytes": 981
     },
     "spec/eventos.md": {
-      "sha256": "0982a3d954fb328870071fac9018c1dcf088f741d79c2532c0705768ac17585d",
-      "bytes": 12367
+      "sha256": "90b3d6aa84c0eb5ce69e4026c40dc65784f07252f7fe474636f78067d2564e23",
+      "bytes": 16927
     },
     "spec/firma.md": {
-      "sha256": "7a9a3778db55901d403f3b43a33e90181e855df300e480162471fb2463e83b5d",
-      "bytes": 2156
+      "sha256": "738dade43688fa53b70ce2b52f502b1799ede826746037023cfd6cd4f2234585",
+      "bytes": 3723
+    },
+    "spec/huella-visual.md": {
+      "sha256": "d4628b17cf7cd67d67da272dd6ae89552542e000e3a4cf8aa83dd8049d6982e4",
+      "bytes": 5297
     },
     "spec/openapi.yaml": {
-      "sha256": "09928fbf29d6910d159e9d1a2b83186dc9686e9516fda527e9a93b69b3ecb8c0",
-      "bytes": 54062
+      "sha256": "5b6944b867cfdd8afc9d8e9a77af850aa667a3ddc24a9bcce7a6a8e2ae13a845",
+      "bytes": 204108
     },
     "spec/schemas/evento.schema.json": {
-      "sha256": "15e800c9c80172da9deba14d869fae94cb162d3ce760adacbd29a8a5716f97dc",
-      "bytes": 5046
+      "sha256": "d280f65f340a7ea4e9f1dbf2f70b3c78fbdb0b533c4074214e0cbdb8222b4eed",
+      "bytes": 5319
     },
     "spec/schemas/lote.schema.json": {
       "sha256": "26e81754d9ff7a232d64af8ebdf2c5efe6b82cee425d52cb594dda6aa15170c2",
       "bytes": 1907
     },
     "spec/schemas/titulo-pagare.schema.json": {
-      "sha256": "7e35c88c90242fdc02b73e862adafae85bb915be4ddf9fd44cd278e7cb8487a9",
-      "bytes": 13643
+      "sha256": "1e0f793ef778acbe608abeabf3513d4e3be3b979d7f6518bf731dac1a302323f",
+      "bytes": 15882
+    },
+    "spec/vectores/huella-de-cierre-v0.1.json": {
+      "sha256": "b88a5b9062cf9c7d1d74e0d1286ccdb6034394bec80f6c3de019cb1ded59c0dc",
+      "bytes": 553
+    },
+    "spec/vectores/huella-visual-v1.json": {
+      "sha256": "3eff17bba1515d80c3aabe247b01f3526286ef21c341de19f25ccd303db10d1f",
+      "bytes": 7545
     },
     "verificador/LEEME.md": {
       "sha256": "b63b7e0e3d87680d880ca39da7b9cda00ad2ab5bed0f21be626c4d393df2f35f",
@@ -96,8 +112,8 @@
       "bytes": 294
     },
     "verificador/titula_verificar/__main__.py": {
-      "sha256": "3fc7cc8e65cf2fcb479913106fc373cb243725f42bc5dd9cf1bf1cab9e51987c",
-      "bytes": 4332
+      "sha256": "e76b6c2baf3de79ddc905f9521f8526a92b55306a6a71baa54c36bbc12136ad7",
+      "bytes": 4528
     },
     "verificador/titula_verificar/anclaje.py": {
       "sha256": "a42d716d29c4887025dd739531d70302856ea3d4a5dbc17b123047034197ffa1",
@@ -112,8 +128,8 @@
       "bytes": 1324
     },
     "verificador/titula_verificar/estado.py": {
-      "sha256": "fd8ebc7c29f1fa0881a81dd16676b4f567d43b76fc42606ea99d29ba2bd4aab7",
-      "bytes": 6410
+      "sha256": "4926b5357617902f345921a7b8a9a9b0ac624b9c97cdea0c3e3e2a104f96e7b1",
+      "bytes": 10259
     }
   }
 }
