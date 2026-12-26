@@ -273,3 +273,6 @@ Toda la consola funciona sobre esta API. Las operaciones con `x-solo-persona: tr
 
 ## ADR-114 · Facultades en el aval posterior y en el endoso
 `agregarAval` y `endosarTitulo` aceptan `representacion`, el id de una lectura confirmada con `confirmarLecturaPoder`. El endoso acepta además `representante`: quién firma por la empresa que endosa. Los dos son opcionales. `listarLecturasPoder` trae las lecturas de una empresa que todavía se pueden citar. Con ellos, el expediente lleva una constancia de representación de ese acto. Todavía no existe en producción.
+
+## ADR-115 · Quien firma por una empresa declara que sus facultades siguen vigentes
+En la página de firma, quien suscribe, avala o endosa por una persona moral declara que sus facultades no han sido revocadas ni limitadas. No tienes que pedirlo ni cambia tu integración. El evento `firma.registrada` lleva el texto aceptado en `declara_facultades`. Todavía no existe en producción.

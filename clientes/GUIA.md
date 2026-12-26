@@ -92,7 +92,7 @@ crearTitulo ─► borrador ──firmas completas──► vigente ──► pa
    - Con `verificar_identidad: true`, el firmante verifica su identidad antes de firmar: INE, CURP ante RENAPO, prueba de vida y comparación facial (ADR-019). Para eso, la persona física que firma debe tener CURP en el título.
      Titula deja una **constancia de verificación de identidad** (PDF/A-3b, con su constancia NOM-151) que dice qué se verificó, con qué resultado y para qué firma. Va en el expediente (ADR-025).
    - `enviar_por: correo|sms` y `modo: insertado` aún no están disponibles: responden 422.
-4. **El firmante firma en la página de Titula** con su e.firma. El suscriptor declara ahí que suscribe en el lugar que dice el título (ADR-042). La llave y la contraseña se usan sólo en su navegador: tu sistema y la API nunca las reciben (ADR-008, ADR-012). Al terminar, la página muestra «Regresar» hacia tu `url_retorno`, sin parámetros.
+4. **El firmante firma en la página de Titula** con su e.firma. El suscriptor declara ahí que suscribe en el lugar que dice el título (ADR-042), y quien firma por una empresa, que sus facultades siguen vigentes (ADR-115; por ahora, sólo en el sandbox). La llave y la contraseña se usan sólo en su navegador: tu sistema y la API nunca las reciben (ADR-008, ADR-012). Al terminar, la página muestra «Regresar» hacia tu `url_retorno`, sin parámetros.
 5. **Confirmar el resultado** por avisos (sección 6) o con `obtenerTitulo`, nunca por la URL de regreso. Con todas las firmas, Titula registra la constancia NOM-151 y `titulo.emitido`: el título queda `vigente`, con el beneficiario como tenedor.
 6. **Circular y cobrar.**
    - `agregarAval`: avales posteriores.
