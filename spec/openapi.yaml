@@ -266,6 +266,8 @@ paths:
         (ADR-023). Con `relacion=recibidos`, los títulos que el cliente del token recibió por un endoso en
         propiedad, en procuración o en garantía, en el orden en que los recibió por primera vez, y sólo
         mientras todavía los pueda consultar: si ya los endosó a otro, dejan de aparecer (ADR-035).
+        Con `relacion=boveda`, los que tiene hoy en la mano, los haya emitido o recibido: de los que es tenedor o acreedor en
+        garantía (ADR-121). Los que ya entregó están en `listarCopiasSimples`.
         Con `estado`, o con `relacion=recibidos`, una página puede traer menos de `limite` títulos aunque haya
         más: sigue pidiendo mientras `siguiente_cursor` no sea nulo. Un cursor sólo vale con la misma
         `relacion` y el mismo `orden` con los que se obtuvo.
@@ -274,8 +276,8 @@ paths:
       parameters:
         - name: relacion
           in: query
-          description: Qué títulos listar. `emitidos` son los que creó el emisor; `recibidos`, los que recibió por endoso.
-          schema: { type: string, enum: [emitidos, recibidos], default: emitidos }
+          description: Qué títulos listar. `emitidos` son los que creó el emisor; `recibidos`, los que recibió por endoso; `boveda`, los que tiene hoy.
+          schema: { type: string, enum: [emitidos, recibidos, boveda], default: emitidos }
         - name: estado
           in: query
           description: Uno o varios estados, separados por comas (ADR-079).
@@ -341,7 +343,8 @@ paths:
         Con `relacion=emitidos`, los títulos vigentes y vencidos que emitió la organización, agrupados por quién los
         tiene hoy: en propiedad de otro tenedor, en garantía, en procuración o en cartera propia, en ese orden de
         precedencia. Con `relacion=recibidos`, los que recibió por endoso y todavía puede ver, agrupados por emisor
-        (ADR-046). Saldos exactos en texto decimal, por moneda.
+        (ADR-046). Con `relacion=boveda`, los que tiene hoy en la mano, emitidos o recibidos, también por emisor (ADR-121).
+        Saldos exactos en texto decimal, por moneda.
 
         Cada grupo trae `grupo`, que se pasa a `GET /v1/titulos?grupo=` para ver sus folios. Si había demasiados
         títulos con eventos nuevos para calcularlos en una sola consulta, `completo` es false: vuelve a pedirlo.
@@ -350,7 +353,7 @@ paths:
       parameters:
         - name: relacion
           in: query
-          schema: { type: string, enum: [emitidos, recibidos], default: emitidos }
+          schema: { type: string, enum: [emitidos, recibidos, boveda], default: emitidos }
       responses:
         '200':
           description: Resumen de la cartera.
@@ -531,9 +534,10 @@ paths:
       summary: Endosar un título
       description: |
         Sólo el cliente de Titula que controla al tenedor actual puede iniciar el endoso. Queda pendiente hasta que el endosante (el tenedor) firma una constancia de endoso con los requisitos del art. 29 LGTOC: endosatario, clase, lugar y fecha.
-        - En propiedad: cambia el tenedor. El control del título por API pasa a la cuenta de Titula del endosatario. Si no tiene cuenta, el título queda sin cliente que lo opere por API.
+        - En propiedad: cambia el tenedor. El control del título por API pasa a la cuenta de Titula del endosatario.
         - En procuración: el tenedor no cambia; el procurador puede registrar pagos.
         - En garantía: el tenedor no cambia; mientras la garantía esté vigente no se admiten más endosos.
+        En propiedad y en garantía, el endosatario tiene que tener bóveda en Titula (ADR-121): el endoso y la entrega son un solo acto. Si no la tiene, 409: invítalo con `crearEntrega`. En producción, por ahora, no se exige.
         La cuenta que recibe es siempre la del endosatario (ADR-120): Titula la busca por su RFC, y si mandas `endosatario_cliente_id` tiene que ser suya. Se comprueba al pedir el endoso y otra vez al firmarlo.
         No se admiten endosos de títulos pagados, cancelados o anulados. El endoso por lote llega en la versión 0.2.
       security:
@@ -580,6 +584,184 @@ paths:
               schema: { $ref: '#/components/schemas/OperacionPendiente' }
         '403': { $ref: '#/components/responses/Prohibido' }
         '409': { $ref: '#/components/responses/Conflicto' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/bovedas/busqueda:
+    post:
+      tags: [Circulación]
+      operationId: buscarBoveda
+      summary: Saber si un RFC ya tiene bóveda en Titula
+      description: |
+        ADR-121. Un endoso en propiedad o en garantía sólo va a quien ya tiene bóveda. Pregúntalo antes de endosar: si no la
+        tiene, invítalo con `crearEntrega`. El RFC va en el cuerpo y no en la ruta, para que no quede en bitácoras. Hay un
+        tope de consultas por día (429).
+      security:
+        - oauth2: [titulos:endosar]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [rfc]
+              properties:
+                rfc: { type: string }
+      responses:
+        '200':
+          description: Si la tiene y a nombre de quién.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [rfc, tiene_boveda, nombre]
+                properties:
+                  rfc: { type: string }
+                  tiene_boveda: { type: boolean }
+                  nombre: { type: [string, 'null'], description: 'null si no tiene.' }
+        '422': { $ref: '#/components/responses/NoProcesable' }
+        '429': { $ref: '#/components/responses/Error' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/titulos/{folio}/entregas:
+    parameters:
+      - $ref: '#/components/parameters/Folio'
+    post:
+      tags: [Circulación]
+      operationId: crearEntrega
+      summary: Invitar a quien va a recibir el pagaré a abrir su bóveda
+      description: |
+        ADR-121. Le llega un correo con una liga que vale 30 días. Ahí ve quién se lo entrega, por cuánto y cuándo vence, y
+        abre su bóveda sin costo con la e.firma de ese RFC. El título no cambia de manos: sigue siendo de quien lo tiene
+        hasta que se firme el endoso con `endosarTitulo`, cuando la entrega esté `lista`.
+        Sólo la pide quien tiene el título. 409 si el RFC ya tiene bóveda o si hay otra invitación abierta para el título.
+      security:
+        - oauth2: [titulos:endosar]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [endosatario, correo]
+              properties:
+                clase: { type: string, enum: [propiedad, garantia], default: propiedad }
+                endosatario:
+                  description: Con `rfc`. Sólo se guardan tipo, nombre y RFC.
+                  $ref: './schemas/titulo-pagare.schema.json#/$defs/persona'
+                correo: { type: string, format: email, description: De quien lo va a recibir. }
+      responses:
+        '201':
+          description: Invitación abierta. `liga` y `token` sólo vienen aquí.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Entrega'
+                  - type: object
+                    required: [liga, token, correo_enviado]
+                    properties:
+                      liga: { type: [string, 'null'], description: 'La del correo, por si se la mandas tú. Es un secreto.' }
+                      token: { type: string }
+                      correo_enviado: { type: boolean, description: 'Si es false, mándale tú la liga.' }
+        '403': { $ref: '#/components/responses/Prohibido' }
+        '409': { $ref: '#/components/responses/Conflicto' }
+        '422': { $ref: '#/components/responses/NoProcesable' }
+        '429': { $ref: '#/components/responses/Error' }
+        default: { $ref: '#/components/responses/Error' }
+    get:
+      tags: [Circulación]
+      operationId: listarEntregas
+      summary: Las invitaciones que mandaste para entregar un título
+      security:
+        - oauth2: [titulos:leer]
+      responses:
+        '200':
+          description: De la más nueva a la más vieja.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [datos]
+                properties:
+                  datos: { type: array, items: { $ref: '#/components/schemas/Entrega' } }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/titulos/{folio}/entregas/{entrega_id}/retiro:
+    parameters:
+      - $ref: '#/components/parameters/Folio'
+      - name: entrega_id
+        in: path
+        required: true
+        schema: { type: string, pattern: '^en_[0-9A-HJKMNP-TV-Z]{26}$' }
+    post:
+      tags: [Circulación]
+      operationId: retirarEntrega
+      summary: Retirar una invitación
+      description: ADR-121. Quien la recibió ve que se retiró. No cierra la bóveda si ya la abrió.
+      security:
+        - oauth2: [titulos:endosar]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: Retirada.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Entrega' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        '409': { $ref: '#/components/responses/Conflicto' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/copias-simples:
+    get:
+      tags: [Circulación]
+      operationId: listarCopiasSimples
+      summary: Los títulos que ya entregaste
+      description: |
+        ADR-121. Uno por título que endosaste en propiedad y no ha vuelto a tus manos, del más reciente al más viejo. Dice cómo
+        estaba al entregarlo, no qué ha pasado después.
+      security:
+        - oauth2: [titulos:leer]
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limite'
+      responses:
+        '200':
+          description: Copias simples.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [datos, siguiente_cursor]
+                properties:
+                  datos: { type: array, items: { $ref: '#/components/schemas/CopiaSimple' } }
+                  siguiente_cursor: { type: [string, 'null'] }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/copias-simples/{folio}/documento:
+    parameters:
+      - $ref: '#/components/parameters/Folio'
+    get:
+      tags: [Circulación]
+      operationId: descargarCopiaSimple
+      summary: La copia simple de un título que entregaste
+      description: |
+        ADR-121. PDF sin las firmas electrónicas ni los datos del título, que dice que no sirve para cobrar ni para endosar.
+        El original y el expediente los descarga quien tiene el título. En revisión legal: sólo sale en el sandbox.
+      security:
+        - oauth2: [titulos:leer]
+      responses:
+        '200':
+          description: Copia simple.
+          content:
+            application/pdf:
+              schema: { type: string, contentMediaType: application/pdf }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
         default: { $ref: '#/components/responses/Error' }
 
   /v1/titulos/{folio}/pagos:
@@ -2457,6 +2639,133 @@ paths:
         '422': { $ref: '#/components/responses/NoProcesable' }
         default: { $ref: '#/components/responses/Error' }
 
+  /v1/entregas:
+    get:
+      tags: [Circulación]
+      operationId: listarEntregasAbiertas
+      summary: Lo que está por salir de tu bóveda y lo que viene en camino
+      description: |
+        ADR-121. Con `relacion=enviadas` (por omisión), las invitaciones que mandaste y siguen `invitada`, `abriendo` o `lista`,
+        en todos tus títulos. Con `relacion=recibidas`, los pagarés que alguien quiere entregar a tu RFC y todavía no endosa: no
+        dice quién debe ni el folio. A lo más 200, de la más nueva a la más vieja.
+      security:
+        - oauth2: [titulos:leer]
+      parameters:
+        - name: relacion
+          in: query
+          schema: { type: string, enum: [enviadas, recibidas], default: enviadas }
+      responses:
+        '200':
+          description: Entregas abiertas.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [datos]
+                properties:
+                  datos:
+                    type: array
+                    items:
+                      oneOf:
+                        - $ref: '#/components/schemas/Entrega'
+                        - allOf:
+                            - $ref: '#/components/schemas/EntregaRecibida'
+                            - type: object
+                              required: [id]
+                              properties:
+                                id: { type: string }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/entregas/{token}:
+    parameters:
+      - name: token
+        in: path
+        required: true
+        description: El de la liga del correo. Es un secreto.
+        schema: { type: string }
+    get:
+      tags: [Contratación]
+      operationId: obtenerEntrega
+      summary: Lo que ve quien va a recibir un pagaré
+      description: |
+        ADR-121. Pública, con el secreto de la liga. No dice quién debe ni el folio: eso se ve cuando el pagaré ya está en su
+        bóveda.
+      security: []
+      responses:
+        '200':
+          description: La invitación.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EntregaRecibida' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/entregas/{token}/rechazo:
+    parameters:
+      - name: token
+        in: path
+        required: true
+        description: El de la liga del correo. Es un secreto.
+        schema: { type: string }
+    post:
+      tags: [Contratación]
+      operationId: rechazarEntrega
+      summary: No recibir el pagaré
+      security: []
+      responses:
+        '200':
+          description: Rechazada. El pagaré sigue con quien lo tenía.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EntregaRecibida' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        '409': { $ref: '#/components/responses/Conflicto' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/entregas/{token}/boveda:
+    parameters:
+      - name: token
+        in: path
+        required: true
+        description: El de la liga del correo. Es un secreto.
+        schema: { type: string }
+    post:
+      tags: [Contratación]
+      operationId: abrirBoveda
+      summary: Empezar a abrir la bóveda que va a recibir el pagaré
+      description: |
+        ADR-121. Responde una contratación sin plan y sin costo, con su propio `token`. Sigue con `ponerEmpresaContratacion`
+        (el RFC de la constancia tiene que ser el de la invitación) y con la firma en `contrato.url`. Con la firma queda
+        `activa` y llega el correo para crear la llave.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [nombre]
+              properties:
+                nombre: { type: string, minLength: 3, maxLength: 120, description: De la persona que va a administrar la bóveda. }
+                correo: { type: string, format: email, description: Si falta, el de la invitación. }
+      responses:
+        '201':
+          description: Alta empezada.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Contratacion'
+                  - type: object
+                    required: [token]
+                    properties:
+                      token: { type: string }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        '409': { $ref: '#/components/responses/Conflicto' }
+        '422': { $ref: '#/components/responses/NoProcesable' }
+        default: { $ref: '#/components/responses/Error' }
+
   /v1/contratacion/oferta:
     get:
       tags: [Contratación]
@@ -3406,7 +3715,7 @@ components:
       type: object
       required: [relacion, calculado_en, completo, totales, fuera, grupos, por_estado, saldos_vencidos, por_mes]
       properties:
-        relacion: { type: string, enum: [emitidos, recibidos] }
+        relacion: { type: string, enum: [emitidos, recibidos, boveda] }
         calculado_en: { type: string, format: date-time }
         completo:
           type: boolean
@@ -3548,6 +3857,63 @@ components:
         intentos_restantes: { type: integer, minimum: 0 }
         disponible_en: { type: [string, 'null'], format: date-time }
 
+    EstadoEntrega:
+      type: string
+      enum: [invitada, abriendo, lista, entregada, rechazada, retirada, vencida, sin_efecto]
+      description: |
+        Sale de lo que ha pasado; no se guarda. `invitada`: todavía no empieza. `abriendo`: empezó a abrir su bóveda.
+        `lista`: ya la tiene y se le puede endosar. `entregada`: se firmó el endoso. `rechazada`: no lo quiso recibir.
+        `retirada`: la quitó quien la mandó. `vencida`: pasaron 30 días. `sin_efecto`: el título se endosó a otra persona o
+        dejó de circular.
+
+    Entrega:
+      type: object
+      required: [id, folio, estado, clase, endosatario, correo, creada_en, vence]
+      properties:
+        id: { type: string, pattern: '^en_[0-9A-HJKMNP-TV-Z]{26}$' }
+        folio: { type: string }
+        estado: { $ref: '#/components/schemas/EstadoEntrega' }
+        clase: { type: string, enum: [propiedad, garantia] }
+        endosatario: { $ref: './schemas/titulo-pagare.schema.json#/$defs/persona' }
+        correo: { type: string }
+        creada_en: { type: string, format: date-time }
+        vence: { type: string, format: date-time }
+
+    EntregaRecibida:
+      type: object
+      required: [estado, de, para, clase, importe, vencimiento, emitido_en, correo, vence]
+      properties:
+        estado: { $ref: '#/components/schemas/EstadoEntrega' }
+        de:
+          type: object
+          required: [nombre]
+          properties:
+            nombre: { type: string }
+        para: { $ref: './schemas/titulo-pagare.schema.json#/$defs/persona' }
+        clase: { type: string, enum: [propiedad, garantia] }
+        importe: { $ref: './schemas/titulo-pagare.schema.json#/$defs/dinero' }
+        vencimiento: { type: object }
+        emitido_en: { type: string, format: date-time }
+        correo: { type: string, description: 'Tapado, como a•••@empresa.mx.' }
+        vence: { type: string, format: date-time }
+
+    CopiaSimple:
+      type: object
+      required: [folio, importe, vencimiento, suscriptores, endosatario, sin_responsabilidad, entregado_en]
+      properties:
+        folio: { type: string }
+        importe: { $ref: './schemas/titulo-pagare.schema.json#/$defs/dinero' }
+        vencimiento: { type: object }
+        suscriptores: { type: array, items: { type: string } }
+        endosatario:
+          type: object
+          required: [nombre, rfc]
+          properties:
+            nombre: { type: string }
+            rfc: { type: [string, 'null'] }
+        sin_responsabilidad: { type: boolean }
+        entregado_en: { type: string, format: date-time }
+
     Contratacion:
       type: object
       required: [paso, nombre, correo, vence, plan, importes, empresa, contrato, identidad, cobro, cuenta]
@@ -3556,7 +3922,7 @@ components:
         nombre: { type: string }
         correo: { type: string }
         vence: { type: string, format: date-time }
-        plan: { type: object, description: Las condiciones que se contratan. }
+        plan: { type: object, description: 'Las condiciones que se contratan. `plan.plan` es `boveda` si se empezó con `abrirBoveda` (ADR-121): sin costo, y pasa de contrato a activa.' }
         importes: { $ref: '#/components/schemas/Importes' }
         empresa:
           type: [object, 'null']
@@ -4172,6 +4538,18 @@ components:
           type: string
           enum: [sandbox, produccion]
         titulo: { $ref: './schemas/titulo-pagare.schema.json' }
+        conserva_original:
+          type: boolean
+          description: |
+            Si puedes sacar el original: su PDF firmado, su expediente y una consulta para el juzgado (ADR-121). Es de quien tiene
+            el título, de su procurador y del acreedor en garantía. Quien ya lo endosó conserva una copia simple
+            (`descargarCopiaSimple`). En producción, por ahora, siempre es `true`.
+        tu_papel:
+          type: [string, 'null']
+          enum: [tenedor, acreedor_prendario, procurador, emisor, null]
+          description: |
+            Con qué carácter ves hoy este título (ADR-121). Si tienes varios, el más fuerte: quien lo emitió y todavía lo tiene
+            es `tenedor`; quien lo emitió y ya lo endosó en propiedad, `emisor`. En un borrador, `emisor`.
         expira_en:
           description: Hasta cuándo se puede firmar, si se pidió al crearlo (ADR-119). null si no. No es parte del título ni de su huella.
           type: [string, 'null']

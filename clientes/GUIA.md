@@ -41,9 +41,9 @@ Errores: sin token o con token inválido, 401; sin el alcance, 403. Un 401 no pr
 
 | Alcance | Con la llave de tu sistema | Sólo una persona, con su cuenta |
 |---|---|---|
-| `titulos:leer` | listarPlantillas, obtenerTextoPlantilla, listarPlantillasCliente, obtenerPlantillaCliente, listarTitulos, resumenCartera, obtenerTitulo, listarEventos, obtenerPruebaInclusion, descargarDocumento, descargarConstanciaCierre, descargarExpediente, obtenerAdeudo, descargarPaqueteDemanda, listarConsultasJudiciales, listarConsultasJudicialesDeLaOrganizacion, listarOperacionesDelTitulo, listarOperaciones, resumenOperaciones, listarLotes, cerrarLoteSandbox, obtenerPoliticas, obtenerPlan, obtenerMarca, descargarLogoMarca | |
+| `titulos:leer` | listarPlantillas, obtenerTextoPlantilla, listarPlantillasCliente, obtenerPlantillaCliente, listarTitulos, resumenCartera, obtenerTitulo, listarEventos, obtenerPruebaInclusion, descargarDocumento, descargarConstanciaCierre, descargarExpediente, obtenerAdeudo, descargarPaqueteDemanda, listarEntregas, listarEntregasAbiertas, listarCopiasSimples, descargarCopiaSimple, listarConsultasJudiciales, listarConsultasJudicialesDeLaOrganizacion, listarOperacionesDelTitulo, listarOperaciones, resumenOperaciones, listarLotes, cerrarLoteSandbox, obtenerPoliticas, obtenerPlan, obtenerMarca, descargarLogoMarca | |
 | `titulos:emitir` | crearTitulo, crearSesionFirma, anularTitulo, agregarAval, subirDocumento, leerConstancia, obtenerLectura, leerPoder, listarLecturasPoder, obtenerLecturaPoder, confirmarLecturaPoder, revisarFolio, obtenerRevisionFolio, decidirRevisionFolio, crearSolicitudDatos, obtenerSolicitudDatos | |
-| `titulos:endosar` | endosarTitulo, crearSesionFirma | |
+| `titulos:endosar` | endosarTitulo, crearSesionFirma, buscarBoveda, crearEntrega, retirarEntrega | |
 | `titulos:pagos` | registrarPago | |
 | `titulos:cancelar` | cancelarTitulo, subirDocumento | revisarCancelacion, por pago total o acuerdo (ADR-070) |
 | `titulos:revision-juridica` | | revisarCancelacion, por resolución judicial (ADR-039) |
@@ -55,7 +55,7 @@ Errores: sin token o con token inválido, 401; sin el alcance, 403. Un 401 no pr
 
 **Todo lo que hace la consola pasa por esta API.** Lo de la tercera columna también, pero sólo con la cuenta de una persona: son decisiones que alguien tiene que firmar con su nombre (quién entra, qué texto se usa, cuánto se gasta, quién aprueba). Con la llave de un sistema responden 403 `Sólo personas`. En la especificación llevan `x-solo-persona: true` (ADR-113).
 
-Además, dos grupos que no usa quien integra: los pasos de la contratación en línea y de la recuperación de acceso, que se autorizan con el secreto de la liga (crearContratacion, obtenerContratacion, cambiarPlanContratacion, ponerEmpresaContratacion, cambiarCorreoContratacion, verificarIdentidadContratacion, pagarContratacion, pedirAyudaConMiAcceso, obtenerRecuperacion, verificarIdentidadRecuperacion, terminarRecuperacion, detenerRecuperacion), y los oficios de juzgado, que atiende el equipo de Titula (listarOficiosJudiciales, registrarOficioJudicial, obtenerTituloParaOficio, descargarOficioJudicial, verPaginaOficioJudicial, resolverOficioJudicial).
+Además, dos grupos que no usa quien integra: los pasos de la contratación en línea, de la invitación a recibir un pagaré y de la recuperación de acceso, que se autorizan con el secreto de la liga (obtenerEntrega, rechazarEntrega, abrirBoveda, crearContratacion, obtenerContratacion, cambiarPlanContratacion, ponerEmpresaContratacion, cambiarCorreoContratacion, verificarIdentidadContratacion, pagarContratacion, pedirAyudaConMiAcceso, obtenerRecuperacion, verificarIdentidadRecuperacion, terminarRecuperacion, detenerRecuperacion), y los oficios de juzgado, que atiende el equipo de Titula (listarOficiosJudiciales, registrarOficioJudicial, obtenerTituloParaOficio, descargarOficioJudicial, verPaginaOficioJudicial, resolverOficioJudicial).
 
 ## 4. Reglas que la API exige siempre
 
@@ -67,7 +67,7 @@ Además, dos grupos que no usa quien integra: los pasos de la contratación en l
 - **Fechas en ISO 8601** y campos en español, tal como los nombra la especificación.
 - **Errores en RFC 9457** (`application/problem+json`): `type`, `title`, `status`, `detail`, y `errores[]` con `campo` y `mensaje` cuando el cuerpo no pasa la validación (422).
 - **Reintentos.** Reintenta sólo lecturas y operaciones con idempotencia, ante falla de red, 429, 502, 503 o 504, con espera creciente. Respeta `Retry-After`.
-- **Paginación.** `listarTitulos` acepta `relacion`, `estado`, `referencia_externa`, `serie`, `cursor` y `limite` (1 a 200, 50 por omisión). Con `relacion=recibidos` lista los títulos que recibiste por endoso y todavía puedes consultar (ADR-035); un cursor sólo vale con la `relacion` con que se obtuvo.
+- **Paginación.** `listarTitulos` acepta `relacion`, `estado`, `referencia_externa`, `serie`, `cursor` y `limite` (1 a 200, 50 por omisión). Con `relacion=recibidos` lista los títulos que recibiste por endoso y todavía puedes consultar (ADR-035); con `relacion=boveda`, los que tienes hoy, emitidos o recibidos (ADR-121); un cursor sólo vale con la `relacion` con que se obtuvo.
 
 ## 5. Ciclo de vida de un pagaré
 
@@ -100,6 +100,7 @@ crearTitulo ─► borrador ──firmas completas──► vigente ──► pa
 6. **Circular y cobrar.**
    - `agregarAval`: avales posteriores.
    - `endosarTitulo`: endosos en propiedad, en procuración o en garantía. Se firman dentro del PDF del título (ADR-026). Titula encuentra la cuenta del endosatario por su RFC (ADR-120).
+   - **Endosar es entregar (ADR-121; por ahora, sólo en el sandbox).** En propiedad y en garantía, quien recibe tiene que tener bóveda en Titula. Pregúntalo con `buscarBoveda`. Si no la tiene, `crearEntrega` lo invita a abrirla sin costo; cuando `listarEntregas` diga `lista`, endosa. `listarEntregasAbiertas` trae las de todos tus títulos y, con `relacion=recibidas`, lo que viene en camino a tu bóveda. Con la firma del endoso el pagaré pasa a su bóveda: el original, el expediente y las consultas de juzgado son suyos (`conserva_original`). Tú conservas la copia simple: `listarCopiasSimples` y `descargarCopiaSimple`.
    - `listarOperaciones` y `listarOperacionesDelTitulo`: los avales y endosos que iniciaste y esperan firma, para volver a pedir su liga (ADR-041).
    - `registrarPago`: pagos parciales o totales, validados contra el CEP. Con saldo cero, el título queda `pagado`.
    - `obtenerAdeudo`: lo que se debe a una fecha, con intereses y moratorios. `descargarPaqueteDemanda`: el pagaré, el expediente, la ficha y la liquidación, para el abogado.

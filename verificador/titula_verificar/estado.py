@@ -62,6 +62,7 @@ def calcular(eventos: list[dict], hoy: dt.date | None = None) -> dict:
     # ADR-039: solicitud de cancelación por resolución judicial que espera revisión jurídica.
     cancelacion_pendiente = None
     pagado_el = None
+    entregas: list[dict] = []  # ADR-121: qué cuenta lo entregó y en qué evento
     cierre = None  # ADR-091: con qué se cerró, su huella y, cuando exista, el sello
 
     for e in eventos[1:]:
@@ -100,6 +101,7 @@ def calcular(eventos: list[dict], hoy: dt.date | None = None) -> dict:
                 "clase": d["clase"], "endosante": d["endosante"], "endosatario": d["endosatario"],
                 "sin_responsabilidad": d["sin_responsabilidad"], "fecha": e["ocurrido_en"]})
             if d["clase"] == "propiedad":
+                entregas.append({"cliente": tenedor_cliente, "secuencia": e["secuencia"]})
                 tenedor = d["endosatario"]
                 tenedor_cliente = d.get("endosatario_cliente_id")
                 procurador_clientes.clear()
@@ -185,6 +187,7 @@ def calcular(eventos: list[dict], hoy: dt.date | None = None) -> dict:
             "operaciones_registradas": operaciones_registradas,
             "cancelacion": cancelacion_pendiente,
             "espacios_ocupados": espacios_ocupados,
+            "entregas": entregas,
         },
     }
 
@@ -192,6 +195,27 @@ def calcular(eventos: list[dict], hoy: dt.date | None = None) -> dict:
 def puede_ver(cliente_id: str, calc: dict) -> bool:
     c = calc["_control"]
     return cliente_id in {c["emisor"], c["tenedor"], c["garantia"], *c["procuradores"]} - {None}
+
+
+def en_boveda(cliente_id: str, calc: dict) -> bool:
+    """Quien lo tiene en la mano, visto como en papel: el tenedor, o quien lo recibió en garantía (ADR-121)."""
+    c = calc["_control"]
+    return cliente_id in {c["tenedor"], c["garantia"]} - {None}
+
+
+def papel_de(cliente_id: str, calc: dict) -> str | None:
+    """Con qué carácter lo ve hoy, del más fuerte al más débil: así ninguna pantalla tiene que adivinarlo por el nombre."""
+    c = calc["_control"]
+    return ("tenedor" if cliente_id == c["tenedor"] else "acreedor_prendario" if cliente_id == c["garantia"]
+            else "procurador" if cliente_id in c["procuradores"] else "emisor" if cliente_id == c["emisor"] else None)
+
+
+def conserva_original(cliente_id: str, calc: dict) -> bool:
+    """Quién puede sacar el PDF firmado y el expediente (ADR-121). El emisor, mientras es borrador, o si el tenedor no tiene
+    cuenta (endosos anteriores a ADR-121): si no, no lo tendría nadie."""
+    c = calc["_control"]
+    return en_boveda(cliente_id, calc) or cliente_id in c["procuradores"] or (
+        c["tenedor"] is None and cliente_id == c["emisor"])
 
 
 def puede(accion: str, cliente_id: str, calc: dict) -> bool:
