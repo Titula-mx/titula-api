@@ -51,7 +51,7 @@ def calcular(eventos: list[dict], hoy: dt.date | None = None) -> dict:
     tenedor_cliente = None
     emitido_en = None
     pagado = Decimal("0")
-    ultimo_pdf = creado["datos"]["hash_pdf"]
+    ultimo_pdf, hash_titulo = creado["datos"]["hash_pdf"], creado["datos"]["hash_titulo"]
     espacios_ocupados = 0  # ADR-062: espacios de la hoja «Endosos y avales» ya firmados
     circulacion = {"en_garantia": False, "acreedor_prendario": None, "procuradores": [],
                    "endosos": [], "avales_posteriores": [], "pagos": []}
@@ -80,6 +80,8 @@ def calcular(eventos: list[dict], hoy: dt.date | None = None) -> dict:
         elif t == "titulo.emitido":
             estado, tenedor, emitido_en = "vigente", d["tenedor"], e["ocurrido_en"]
             tenedor_cliente = emisor_id
+        elif t == "titulo.fechado":  # ADR-118: sólo antes de la primera firma; no cambia nada más que la fecha
+            titulo, hash_titulo, ultimo_pdf = d["titulo"], d["hash_titulo"], d["hash_pdf"]
         elif t == "titulo.anulado":
             estado = "anulado"
         elif t == "aval.registrado":
@@ -132,7 +134,7 @@ def calcular(eventos: list[dict], hoy: dt.date | None = None) -> dict:
             clase = CLASE_DE_MOTIVO[d["motivo"]]
             cierre = {"clase": clase, "motivo": d["motivo"], "fecha": e["ocurrido_en"],
                       "pagado_el": pagado_el if clase == "pagado" else None, "referencia": d.get("referencia"),
-                      "huella": huella_de_cierre(titulo["folio"], creado["datos"]["hash_titulo"], e["hash"]),
+                      "huella": huella_de_cierre(titulo["folio"], hash_titulo, e["hash"]),
                       "sello": None}
         elif t == "sello.renovado":  # ADR-094: el mismo PDF con un sello de tiempo nuevo
             ultimo_pdf = d["hash_documento"]
@@ -160,7 +162,8 @@ def calcular(eventos: list[dict], hoy: dt.date | None = None) -> dict:
         "saldo": saldo,
         "creado_en": creado["registrado_en"],
         "emitido_en": emitido_en,
-        "hash_titulo": creado["datos"]["hash_titulo"],  # ADR-049: la huella del título, de sus datos; no cambia nunca
+        # ADR-049: la huella del título, de sus datos. Desde la primera firma no cambia nunca (ADR-118).
+        "hash_titulo": hash_titulo,
         "hash_pdf_vigente": ultimo_pdf,
         "ultimo_evento": {"secuencia": eventos[-1]["secuencia"], "hash": eventos[-1]["hash"]},
         "circulacion": circulacion,

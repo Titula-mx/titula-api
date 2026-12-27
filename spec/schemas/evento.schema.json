@@ -40,7 +40,8 @@
         "constancia.emitida",
         "sello.renovado",
         "titulo.sellado",
-        "vigencia.confirmada"
+        "vigencia.confirmada",
+        "titulo.fechado"
       ],
       "description": "Los anclajes públicos no son eventos de un título: viven en una bitácora global de lotes y cada evento obtiene su prueba de inclusión (ver eventos.md)."
     },
