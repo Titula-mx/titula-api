@@ -129,6 +129,7 @@ export const OPERACIONES = Object.freeze({
   listarCompras: op("GET", "/v1/organizacion/compras"),
   comprar: op("POST", "/v1/organizacion/compras", { idempotencia: true }),
   crearMarca: op("POST", "/v1/organizacion/marca", { idempotencia: true }),
+  cambiarPapel: op("PUT", "/v1/organizacion/papel"),
   descargarLogoMarca: op("GET", "/v1/organizacion/marca/{version}/logo", { respuesta: "binaria" }),
 });
 
@@ -316,6 +317,7 @@ export class ErrorUso extends Error {
  * @property {Operacion} comprar  Sólo personas con organizacion:administrar. Exige `idempotencia` (ADR-098).
  * @property {Operacion} obtenerMarca  La marca de la organización (ADR-051).
  * @property {Operacion} crearMarca  Sólo personas con organizacion:administrar. Exige `idempotencia` (ADR-051).
+ * @property {Operacion} cambiarPapel  Con qué papel se ve el pagaré en pantalla; el elegido viene en `obtenerMarca` (ADR-117).
  * @property {OperacionDescarga} descargarLogoMarca  PNG de una versión de la marca (ADR-051).
  */
 

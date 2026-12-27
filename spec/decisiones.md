@@ -279,3 +279,6 @@ En la página de firma, quien suscribe, avala o endosa por una persona moral dec
 
 ## ADR-116 · Folio al día: qué se inscribió después del poder
 Opcional. `revisarFolio` recibe la lista de actos que una persona de tu organización guardó de SIGER y dice si el poder aparece, qué actos posteriores hay que abrir y si alguno le quita el poder a quien firma. Lo que no se puede interpretar lo decide una persona con `decidirRevisionFolio`, con su motivo. Con `cambiarFolioAlDia` tu organización lo exige desde un importe en pesos, a quien suscribe y a los avales. Una revocación encontrada detiene la emisión aunque no lo exijas. `titulo.creado` lleva la revisión y su huella en `representaciones`, y la constancia de representación la incluye. No prueba que el poder siga vigente: inscribir una revocación es opcional. Todavía no existe en producción.
+
+## ADR-117 · Cada organización elige el papel del pagaré en pantalla
+Con `cambiarPapel` eliges uno de seis papeles de seguridad para ver tus pagarés en pantalla. Si no eliges, va tu logotipo al agua cuando tienes marca propia, o `cadena`, el de Titula. Cada título conserva en `papel` el suyo, y quien lo recibe por endoso ve el mismo. Es presentación: no cambia el pagaré, su PDF ni su huella.

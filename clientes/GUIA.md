@@ -49,7 +49,7 @@ Errores: sin token o con token inválido, 401; sin el alcance, 403. Un 401 no pr
 | `titulos:revision-juridica` | | revisarCancelacion, por resolución judicial (ADR-039) |
 | `titulos:consulta-judicial` | crearConsultaJudicial, revocarConsultaJudicial (ADR-027) | |
 | `webhooks:administrar` | registrarWebhook, listarWebhooks, eliminarWebhook, cambiarSecretoWebhook, reactivarWebhook, listarAvisos; en el sandbox, prepararReceptorAvisos y listarAvisosRecibidos | |
-| `organizacion:administrar` | obtenerConsumo, obtenerDetalleConsumo, listarPlanes, listarCompras | listarPersonas, invitarPersona, cambiarRolesPersona, quitarAccesoPersona, restablecerAccesoPersona, cambiarDobleAprobacion, cambiarVerificarIdentidad, cambiarFolioAlDia, ponerTopeGasto, comprar, crearMarca, crearPlantillaCliente, aceptarPlantillaCliente, retirarPlantillaCliente |
+| `organizacion:administrar` | obtenerConsumo, obtenerDetalleConsumo, listarPlanes, listarCompras, cambiarPapel | listarPersonas, invitarPersona, cambiarRolesPersona, quitarAccesoPersona, restablecerAccesoPersona, cambiarDobleAprobacion, cambiarVerificarIdentidad, cambiarFolioAlDia, ponerTopeGasto, comprar, crearMarca, crearPlantillaCliente, aceptarPlantillaCliente, retirarPlantillaCliente |
 | (sin alcance) | | obtenerMiAcceso, quitarFormaDeAcceso, cerrarMisOtrasSesiones |
 | (pública) | verificarFolio, verificarArchivo, consultarTituloJudicial, obtenerOferta; en el sandbox, recibirAvisoPrueba | |
 
@@ -149,6 +149,7 @@ En un juicio ejecutivo o en una oposición a la cancelación, el juez debe consu
 - `obtenerPlan` y `obtenerConsumo`: qué incluye tu plan, cuánto llevas en el mes, qué se cobra aparte y tu tope. `obtenerDetalleConsumo` lo dice folio por folio, para conciliar tu factura. `listarPlanes` y `listarCompras`: lo que se vende y lo que compraste.
 - Crear títulos por API está incluido desde el plan Profesional. Fuera del plan, o si el título pasaría tu tope de gasto, `crearTitulo` responde 403 con `type` terminado en `plan`: no lo reintentes.
 - `obtenerMarca` y `descargarLogoMarca`: el nombre y el logotipo que ve quien firma.
+- `cambiarPapel`: el papel con que se ve tu pagaré en pantalla, a escoger entre seis (ADR-117). Cada título trae el suyo en `papel`.
 
 ## 9. Probar en el sandbox
 

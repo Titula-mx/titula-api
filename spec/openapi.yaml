@@ -2795,8 +2795,9 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [vigente, en_revision]
+                required: [vigente, en_revision, papel]
                 properties:
+                  papel: { $ref: '#/components/schemas/PapelOrganizacion' }
                   vigente:
                     oneOf:
                       - $ref: '#/components/schemas/Marca'
@@ -2848,6 +2849,39 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Marca' }
+        '422': { $ref: '#/components/responses/NoProcesable' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/organizacion/papel:
+    put:
+      tags: [Organización]
+      operationId: cambiarPapel
+      summary: Elegir el papel del pagaré en pantalla
+      description: |
+        ADR-117. Con qué papel se ve en pantalla el pagaré de los títulos nuevos. Con null vuelve al de siempre: tu logotipo al
+        agua si tienes marca propia vigente, o `cadena`, el de Titula. Cada título conserva el papel con que se creó. Es
+        presentación: no cambia el pagaré, su PDF ni su huella.
+      security:
+        - oauth2: [organizacion:administrar]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [papel]
+              properties:
+                papel:
+                  oneOf:
+                    - $ref: '#/components/schemas/Papel'
+                    - type: 'null'
+      responses:
+        '200':
+          description: Papel cambiado (o ya era ése).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PapelOrganizacion' }
         '422': { $ref: '#/components/responses/NoProcesable' }
         default: { $ref: '#/components/responses/Error' }
 
@@ -3679,6 +3713,26 @@ components:
               desde: { type: string, format: date-time }
               actual: { type: boolean, description: Si es la sesión de esta consulta. Falso en todas si no se mandó el ID token. }
 
+    Papel:
+      type: string
+      enum: [cadena, logotipo, sello, ondas, sellos, lineas]
+      description: |
+        `cadena`: anillos enlazados, el de Titula. `logotipo`: el tuyo al agua, o el de Titula si no tienes marca propia. `sello`:
+        un sello grande al centro. `ondas`: microtexto en ondas. `sellos`: sellos chicos. `lineas`: las de la barra del pagaré.
+
+    PapelOrganizacion:
+      type: object
+      required: [elegido, en_uso, cambiado_en, cambiado_por]
+      properties:
+        elegido:
+          description: null si nadie ha elegido.
+          oneOf:
+            - $ref: '#/components/schemas/Papel'
+            - type: 'null'
+        en_uso: { $ref: '#/components/schemas/Papel' }
+        cambiado_en: { type: [string, 'null'], format: date-time }
+        cambiado_por: { type: [string, 'null'], description: El `sub` de la persona, o null si lo cambió un sistema. }
+
     PoliticasOrganizacion:
       type: object
       description: Políticas de control de la organización (ADR-070, ADR-097, ADR-116).
@@ -4112,6 +4166,13 @@ components:
           type: string
           enum: [sandbox, produccion]
         titulo: { $ref: './schemas/titulo-pagare.schema.json' }
+        papel:
+          description: |
+            El papel con que se creó, para enseñarlo igual a quien lo ve (ADR-117). null en los títulos anteriores. No es parte del
+            título ni de su huella.
+          oneOf:
+            - $ref: '#/components/schemas/Papel'
+            - type: 'null'
         marca:
           description: La marca del emisor con que se creó, o null si salió con la de Titula (ADR-051). No es parte del título ni de su huella.
           oneOf:
