@@ -3948,7 +3948,10 @@ components:
         expira_en:
           type: string
           format: date-time
-          description: Si las firmas no se completan antes, el borrador se anula solo. Máximo 30 días.
+          description: |
+            Hasta cuándo se puede firmar, con zona horaria; máximo 30 días (ADR-119). Al llegar, nadie más firma y el
+            borrador se anula solo en unos minutos, aunque alguien ya haya firmado: llega `titulo.anulado` con `motivo`
+            `expirado`. Sin él, el borrador no se anula solo. No es parte del pagaré ni de su huella.
         referencia_externa:
           type: string
           maxLength: 128
@@ -4166,6 +4169,10 @@ components:
           type: string
           enum: [sandbox, produccion]
         titulo: { $ref: './schemas/titulo-pagare.schema.json' }
+        expira_en:
+          description: Hasta cuándo se puede firmar, si se pidió al crearlo (ADR-119). null si no. No es parte del título ni de su huella.
+          type: [string, 'null']
+          format: date-time
         fecha_al_firmar:
           type: boolean
           description: |
