@@ -57,6 +57,9 @@ export const OPERACIONES = Object.freeze({
   listarLecturasPoder: op("GET", "/v1/lecturas-poder"),
   obtenerLecturaPoder: op("GET", "/v1/lecturas-poder/{lectura_id}"),
   confirmarLecturaPoder: op("POST", "/v1/lecturas-poder/{lectura_id}/confirmacion", { idempotencia: true }),
+  revisarFolio: op("POST", "/v1/lecturas-poder/{lectura_id}/folio", { idempotencia: true }),
+  obtenerRevisionFolio: op("GET", "/v1/lecturas-poder/{lectura_id}/folio"),
+  decidirRevisionFolio: op("POST", "/v1/lecturas-poder/{lectura_id}/folio/confirmacion", { idempotencia: true }),
   crearSolicitudDatos: op("POST", "/v1/solicitudes-datos", { idempotencia: true }),
   obtenerSolicitudDatos: op("GET", "/v1/solicitudes-datos/{solicitud_id}"),
   listarEventos: op("GET", "/v1/titulos/{folio}/eventos"),
@@ -104,6 +107,7 @@ export const OPERACIONES = Object.freeze({
   obtenerPoliticas: op("GET", "/v1/organizacion/politicas"),
   cambiarDobleAprobacion: op("PUT", "/v1/organizacion/politicas/doble-aprobacion"),
   cambiarVerificarIdentidad: op("PUT", "/v1/organizacion/politicas/verificar-identidad"),
+  cambiarFolioAlDia: op("PUT", "/v1/organizacion/politicas/folio-al-dia"),
   obtenerPlan: op("GET", "/v1/organizacion/plan"),
   obtenerConsumo: op("GET", "/v1/organizacion/consumo"),
   obtenerDetalleConsumo: op("GET", "/v1/organizacion/consumo/detalle"),
@@ -242,6 +246,9 @@ export class ErrorUso extends Error {
  * @property {Operacion} leerPoder  Exige `idempotencia`. Lee la escritura y la boleta ya subidas; espera hasta dos minutos (ADR-112).
  * @property {Operacion} obtenerLecturaPoder
  * @property {Operacion} confirmarLecturaPoder  Exige `idempotencia`. Una persona declara que las facultades bastan (ADR-112).
+ * @property {Operacion} revisarFolio  Exige `idempotencia`. Con los PDF de SIGER ya subidos, qué se inscribió después del poder (ADR-116).
+ * @property {Operacion} obtenerRevisionFolio  La última, con su `estado` de hoy (ADR-116).
+ * @property {Operacion} decidirRevisionFolio  Exige `idempotencia`. Una persona decide lo que Titula no pudo interpretar (ADR-116).
  * @property {Operacion} crearSolicitudDatos  Exige `idempotencia`. Liga para que la persona entregue su constancia (ADR-058); la `url` sólo viene aquí.
  * @property {Operacion} obtenerSolicitudDatos
  * @property {Operacion} listarEventos
@@ -287,6 +294,7 @@ export class ErrorUso extends Error {
  * @property {Operacion} obtenerPoliticas  Políticas de control de la organización (ADR-070).
  * @property {Operacion} cambiarDobleAprobacion  Sólo personas con organizacion:administrar (ADR-070).
  * @property {Operacion} cambiarVerificarIdentidad  Sólo personas con organizacion:administrar (ADR-097).
+ * @property {Operacion} cambiarFolioAlDia  Desde qué importe se pide el folio revisado. Sólo personas con organizacion:administrar (ADR-116).
  * @property {Operacion} obtenerPlan  El plan y lo que incluye (ADR-096).
  * @property {Operacion} obtenerConsumo  Lo usado en un mes y lo que se cobra aparte (ADR-096).
  * @property {Operacion} obtenerDetalleConsumo  El consumo del mes, folio por folio (ADR-096).

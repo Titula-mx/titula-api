@@ -956,10 +956,15 @@ paths:
                     type: array
                     items:
                       type: object
-                      required: [vence_en, lectura]
+                      required: [vence_en, lectura, folio]
                       properties:
                         vence_en: { type: string, format: date-time, description: Hasta cuándo se puede citar. }
                         lectura: { $ref: '#/components/schemas/LecturaPoder' }
+                        folio:
+                          description: La última revisión de su folio (ADR-116), o null.
+                          oneOf:
+                            - $ref: '#/components/schemas/RevisionFolio'
+                            - type: 'null'
         '422': { $ref: '#/components/responses/NoProcesable' }
         default: { $ref: '#/components/responses/Error' }
 
@@ -1022,6 +1027,110 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/LecturaPoder' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        '422': { $ref: '#/components/responses/NoProcesable' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/lecturas-poder/{lectura_id}/folio:
+    post:
+      tags: [Evidencia]
+      operationId: revisarFolio
+      summary: Revisar qué se inscribió en el folio de la empresa después del poder
+      description: |
+        ADR-116. Una persona consulta el folio en SIGER con su cuenta, guarda la página como PDF y la sube con
+        `subirDocumento` (`tipo: folio_mercantil`). Aquí van las huellas de las páginas y, si hacen falta, las de los actos
+        que Titula pidió abrir. Titula no entra a SIGER.
+
+        Se manda siempre todo lo que se tiene: cada llamada revisa desde cero y deja una revisión nueva; vale la última. El
+        `resultado` dice qué sigue. Sin IA y sin mandar nada a terceros.
+      security:
+        - oauth2: [titulos:emitir]
+      parameters:
+        - $ref: '#/components/parameters/LecturaPoderId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [paginas]
+              properties:
+                paginas:
+                  type: array
+                  minItems: 1
+                  maxItems: 30
+                  description: La lista de actos. Si el folio es largo, bastan las últimas páginas; `faltan` dice cuáles.
+                  items: { $ref: '#/components/schemas/ReferenciaDocumento' }
+                actos:
+                  type: array
+                  maxItems: 40
+                  items: { $ref: '#/components/schemas/ReferenciaDocumento' }
+      responses:
+        '201':
+          description: Folio revisado.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RevisionFolio' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        '422': { $ref: '#/components/responses/NoProcesable' }
+        default: { $ref: '#/components/responses/Error' }
+    get:
+      tags: [Evidencia]
+      operationId: obtenerRevisionFolio
+      summary: La última revisión del folio de una lectura
+      description: ADR-116. Responde 404 si el folio no se ha revisado.
+      security:
+        - oauth2: [titulos:emitir]
+        - oauth2: [titulos:endosar]
+      parameters:
+        - $ref: '#/components/parameters/LecturaPoderId'
+      responses:
+        '200':
+          description: La revisión.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RevisionFolio' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/lecturas-poder/{lectura_id}/folio/confirmacion:
+    post:
+      tags: [Evidencia]
+      operationId: decidirRevisionFolio
+      summary: Decidir los actos que Titula no pudo interpretar
+      description: |
+        ADR-116. Sólo cuando el resultado es `revisar`: actas en texto libre, formatos viejos, nombres parecidos, un folio con
+        una anotación o un poder que no aparece en él. Una persona los lee y decide cada uno, con su motivo, que queda en la constancia. Se hace una vez por
+        revisión.
+      security:
+        - oauth2: [titulos:emitir]
+      parameters:
+        - $ref: '#/components/parameters/LecturaPoderId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [revision, revisado_por, decisiones]
+              properties:
+                revision: { type: string, pattern: '^rf_[0-9A-HJKMNP-TV-Z]{26}$', description: La que se está decidiendo. }
+                revisado_por: { type: string, minLength: 2, maxLength: 200 }
+                decisiones:
+                  type: array
+                  minItems: 1
+                  maxItems: 100
+                  items: { $ref: '#/components/schemas/DecisionFolio' }
+      responses:
+        '201':
+          description: Decisión guardada.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RevisionFolio' }
         '404': { $ref: '#/components/responses/NoEncontrado' }
         '422': { $ref: '#/components/responses/NoProcesable' }
         default: { $ref: '#/components/responses/Error' }
@@ -2061,8 +2170,8 @@ paths:
       operationId: obtenerPoliticas
       summary: Políticas de control de la organización
       description: |
-        ADR-070 y ADR-097. La doble aprobación de cancelaciones y la verificación de identidad de todos los firmantes: si
-        están activas, quién las cambió por última vez y cuándo.
+        ADR-070, ADR-097 y ADR-116. La doble aprobación de cancelaciones, la verificación de identidad de todos los firmantes
+        y desde qué importe se revisa el folio de la empresa que firma: cómo están, quién las cambió por última vez y cuándo.
       security:
         - oauth2: [titulos:leer]
       responses:
@@ -2143,6 +2252,40 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/PoliticasOrganizacion' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/organizacion/politicas/folio-al-dia:
+    put:
+      tags: [Organización]
+      operationId: cambiarFolioAlDia
+      x-solo-persona: true
+      x-autenticacion-reciente: true
+      summary: Desde qué importe se pide revisar el folio de la empresa
+      description: |
+        ADR-116. Con un importe, cada pagaré o aval que firme una empresa por ese importe o más exige una lectura con su folio
+        revisado, sin cambios que afecten a quien firma y de hace 30 días o menos. Con null no se pide. En otra moneda se pide
+        siempre que haya un importe. En un endoso no: ahí quien firma es tu organización.
+      security:
+        - oauth2: [organizacion:administrar]
+      parameters:
+        - $ref: '#/components/parameters/TokenIdentidad'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [desde]
+              properties:
+                desde: { type: [string, 'null'], pattern: '^(0|[1-9][0-9]{0,14})\.[0-9]{2}$' }
+      responses:
+        '200':
+          description: Política cambiada (o ya estaba así).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PoliticasOrganizacion' }
+        '422': { $ref: '#/components/responses/NoProcesable' }
         default: { $ref: '#/components/responses/Error' }
 
   /v1/organizacion/plan:
@@ -2641,7 +2784,8 @@ paths:
       summary: La marca de la organización
       description: |
         ADR-051. La que llevan los títulos nuevos y, si la hay, la última versión que no está en uso: esperando la
-        revisión de Titula o rechazada con su motivo.
+        revisión de Titula o rechazada con su motivo. Si el plan no incluye marca propia, `vigente` es null aunque haya
+        una guardada; vuelve al subir de plan.
       security:
         - oauth2: [titulos:leer]
       responses:
@@ -3537,8 +3681,8 @@ components:
 
     PoliticasOrganizacion:
       type: object
-      description: Políticas de control de la organización (ADR-070, ADR-097).
-      required: [doble_aprobacion, verificar_identidad]
+      description: Políticas de control de la organización (ADR-070, ADR-097, ADR-116).
+      required: [doble_aprobacion, verificar_identidad, folio_al_dia]
       properties:
         doble_aprobacion:
           description: |
@@ -3550,6 +3694,14 @@ components:
             Si está activa, toda liga de firma que pida la organización verifica la identidad. Apagada mientras nadie la
             cambie.
           $ref: '#/components/schemas/PoliticaOrganizacion'
+        folio_al_dia:
+          type: object
+          description: Desde qué importe, en pesos, se pide el folio revisado de la empresa que firma. null si no se pide.
+          required: [desde, cambiada_en, cambiada_por]
+          properties:
+            desde: { type: [string, 'null'] }
+            cambiada_en: { type: [string, 'null'], format: date-time }
+            cambiada_por: { type: [string, 'null'] }
 
     PoliticaOrganizacion:
       type: object
@@ -3780,6 +3932,94 @@ components:
             properties:
               firmante: { type: string, pattern: '^/(suscriptores/[0-9]|avalistas/[0-9]/firmante)$' }
               lectura: { type: string, pattern: '^lp_[0-9A-HJKMNP-TV-Z]{26}$' }
+
+    RevisionFolio:
+      type: object
+      description: |
+        ADR-116. Lo que dice el folio de la empresa sobre quien firma. `estado` es el de hoy: el de la revisión, el que dejó la
+        decisión de una persona, o `vencido` si pasaron 30 días de la consulta.
+      required: [id, lectura, revisada_en, motor, folio_mercantil, estatus, consultado_el, sirve_hasta, poder, total, de, paginas,
+                 faltan, documentos, resultado, estado, por_decidir, poder_en_folio, cambio_de_nombre, actos, confirmacion]
+      properties:
+        id: { type: string }
+        lectura: { type: string }
+        revisada_en: { type: string, format: date-time }
+        motor: { type: string }
+        folio_mercantil: { type: string }
+        estatus: { type: string, description: 'Como lo escribe SIGER: Abierto, En proceso de liquidación…' }
+        consultado_el: { type: string, format: date, description: El día en que se guardó la página, según el PDF. }
+        sirve_hasta: { type: string, format: date }
+        poder:
+          type: object
+          properties:
+            instrumento: { type: [string, 'null'] }
+            fecha: { type: string, format: date, description: Desde aquí cuentan los actos. }
+            nci: { type: [string, 'null'] }
+            inscrito_el: { type: [string, 'null'], format: date }
+        total: { type: integer, description: Actos que tiene el folio. }
+        de: { type: integer, description: Páginas que tiene la lista. }
+        paginas: { type: array, items: { type: integer } }
+        faltan: { type: array, items: { type: integer }, description: Páginas por subir. Empieza por la mayor. }
+        documentos:
+          type: object
+          properties:
+            paginas: { type: array, items: { $ref: './schemas/titulo-pagare.schema.json#/$defs/hash' } }
+            actos: { type: array, items: { $ref: './schemas/titulo-pagare.schema.json#/$defs/hash' } }
+        resultado: { $ref: '#/components/schemas/ResultadoFolio' }
+        estado: { $ref: '#/components/schemas/ResultadoFolio' }
+        por_decidir:
+          type: array
+          description: Los puntos que pide `decidirRevisionFolio`. Vacío si no hay nada que decidir.
+          items: { type: string }
+        poder_en_folio:
+          type: boolean
+          description: |
+            El folio tiene el ingreso que dice la boleta. Si no, y ya están todas las páginas que hacen falta, decide una persona
+            (`punto: poder`): la boleta puede estar alterada o ser de otro folio.
+        cambio_de_nombre: { type: boolean, description: La empresa cambió de denominación después del poder. }
+        actos:
+          type: array
+          description: Los posteriores al poder.
+          items:
+            type: object
+            required: [forma, nombre, nci, instrumento, inscrito_el, efecto, motivo, citas, archivos]
+            properties:
+              forma: { type: string }
+              nombre: { type: string }
+              nci: { type: string }
+              instrumento: { type: [string, 'null'] }
+              inscrito_el: { type: [string, 'null'], format: date }
+              efecto: { enum: [no_afecta, abrir, revisar, afecta] }
+              motivo: { type: string }
+              citas:
+                type: array
+                items:
+                  type: object
+                  properties: { pagina: { type: integer }, texto: { type: [string, 'null'] } }
+              archivos: { type: array, items: { type: integer }, description: 'Posición en `documentos.actos` de sus PDF, desde 0.' }
+        confirmacion:
+          type: [object, 'null']
+          properties:
+            revisado_por: { type: string }
+            confirmada_en: { type: string, format: date-time }
+            decisiones: { type: array, items: { $ref: '#/components/schemas/DecisionFolio' } }
+
+    ResultadoFolio:
+      type: string
+      enum: [sin_cambios, faltan_paginas, falta_abrir, revisar, afectado, liquidacion, cerrado, vencido]
+      description: |
+        `sin_cambios`: nada inscrito afecta a quien firma. `faltan_paginas` y `falta_abrir`: sube lo que falta. `revisar`: decide
+        una persona. `afectado`: le quitaron el poder o la empresa se disolvió. `liquidacion`: la representa quien la liquida.
+        `cerrado`: el folio está cerrado o cancelado. `vencido`: consulta el folio otra vez.
+
+    DecisionFolio:
+      type: object
+      additionalProperties: false
+      required: [punto, efecto, motivo]
+      properties:
+        punto: { type: string, pattern: '^(estatus|poder|acto/[0-9]{1,3})$', description: '`acto/0` es el primero de `actos`.' }
+        efecto: { enum: [no_afecta, afecta] }
+        motivo: { type: string, minLength: 10, maxLength: 500 }
 
     LecturaPoder:
       type: object
@@ -4315,7 +4555,7 @@ components:
 
     TipoDocumento:
       type: string
-      enum: [poder, comprobante_pago, convenio, resolucion_judicial, constancia_firmeza, oficio_judicial, otro]
+      enum: [poder, folio_mercantil, comprobante_pago, convenio, resolucion_judicial, constancia_firmeza, oficio_judicial, otro]
 
     ReferenciaDocumento:
       type: object

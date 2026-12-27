@@ -276,3 +276,6 @@ Toda la consola funciona sobre esta API. Las operaciones con `x-solo-persona: tr
 
 ## ADR-115 · Quien firma por una empresa declara que sus facultades siguen vigentes
 En la página de firma, quien suscribe, avala o endosa por una persona moral declara que sus facultades no han sido revocadas ni limitadas. No tienes que pedirlo ni cambia tu integración. El evento `firma.registrada` lleva el texto aceptado en `declara_facultades`. Todavía no existe en producción.
+
+## ADR-116 · Folio al día: qué se inscribió después del poder
+Opcional. `revisarFolio` recibe la lista de actos que una persona de tu organización guardó de SIGER y dice si el poder aparece, qué actos posteriores hay que abrir y si alguno le quita el poder a quien firma. Lo que no se puede interpretar lo decide una persona con `decidirRevisionFolio`, con su motivo. Con `cambiarFolioAlDia` tu organización lo exige desde un importe en pesos, a quien suscribe y a los avales. Una revocación encontrada detiene la emisión aunque no lo exijas. `titulo.creado` lleva la revisión y su huella en `representaciones`, y la constancia de representación la incluye. No prueba que el poder siga vigente: inscribir una revocación es opcional. Todavía no existe en producción.
