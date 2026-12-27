@@ -88,6 +88,7 @@ crearTitulo ─► borrador ──firmas completas──► vigente ──► pa
    - `sustituye`: el folio de un pagaré que éste reemplaza (mismos suscriptores y tenedor). Al emitirse el nuevo, Titula cancela el anterior (ADR-040).
    - Responde con el `folio` (`TT-` y 26 caracteres) y el título en `borrador`.
    - **La fecha de suscripción es la del día en que firma el primero, en hora de la Ciudad de México (ADR-118).** Mientras nadie firme, el título trae `fecha_al_firmar: true`: su `fecha_suscripcion` es provisional. Si la liga se abre otro día, Titula actualiza la fecha, cambia `hash_titulo` y te avisa con `titulo.fechado`; el folio es el mismo. Con la primera firma, el texto queda fijo, y los demás suscriptores deben firmar ese mismo día. El borrador admite firma durante 30 días y hasta su vencimiento.
+   - **Ponle plazo (ADR-119).** Con `expira_en` dices hasta cuándo se puede firmar (con zona horaria, máximo 30 días). Al llegar, nadie más firma y te avisa `titulo.anulado` con `motivo` `expirado`. Sin él, el borrador se queda hasta que lo anules.
    - **En producción, por ahora, no es así:** la fecha es la del día en que creas el título y el suscriptor debe firmar ese mismo día. Si no firmó, anúlalo y crea otro.
 3. **Pedir la firma.** `crearSesionFirma` con `firmante_id` (de `firmas` en el título) y `url_retorno` (su origen debe estar registrado).
    - Responde con una `url` de un solo uso, que expira en 24 horas. Llévala al firmante y no la guardes ni la escribas en bitácoras.

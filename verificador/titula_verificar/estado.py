@@ -169,6 +169,7 @@ def calcular(eventos: list[dict], hoy: dt.date | None = None) -> dict:
         "circulacion": circulacion,
         "cierre": cierre,
         "papel": creado["datos"].get("papel"),  # ADR-117
+        "expira_en": creado["datos"].get("expira_en"),  # ADR-119: hasta cuándo se puede firmar el borrador
         "marca": creado["datos"].get("marca"),  # ADR-051: con la que se emitió; no cambia
         # Pública: sin la persona ni el cliente que la pidió (ésos quedan en _control).
         "cancelacion_pendiente": None if cancelacion_pendiente is None else {
