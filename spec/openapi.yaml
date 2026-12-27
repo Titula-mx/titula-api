@@ -531,9 +531,10 @@ paths:
       summary: Endosar un título
       description: |
         Sólo el cliente de Titula que controla al tenedor actual puede iniciar el endoso. Queda pendiente hasta que el endosante (el tenedor) firma una constancia de endoso con los requisitos del art. 29 LGTOC: endosatario, clase, lugar y fecha.
-        - En propiedad: cambia el tenedor. Si `endosatario_cliente_id` es un cliente de Titula, el control del título por API pasa a ese cliente; si no, el título queda sin cliente que lo opere por API hasta que el endosatario se dé de alta.
+        - En propiedad: cambia el tenedor. El control del título por API pasa a la cuenta de Titula del endosatario. Si no tiene cuenta, el título queda sin cliente que lo opere por API.
         - En procuración: el tenedor no cambia; el procurador puede registrar pagos.
         - En garantía: el tenedor no cambia; mientras la garantía esté vigente no se admiten más endosos.
+        La cuenta que recibe es siempre la del endosatario (ADR-120): Titula la busca por su RFC, y si mandas `endosatario_cliente_id` tiene que ser suya. Se comprueba al pedir el endoso y otra vez al firmarlo.
         No se admiten endosos de títulos pagados, cancelados o anulados. El endoso por lote llega en la versión 0.2.
       security:
         - oauth2: [titulos:endosar]
@@ -559,7 +560,9 @@ paths:
                 endosatario_cliente_id:
                   type: string
                   pattern: '^em_[0-9A-HJKMNP-TV-Z]{26}$'
-                  description: Cliente de Titula que representa al endosatario, si lo es.
+                  description: >-
+                    Opcional. La cuenta de Titula del endosatario. Hace falta sólo si tiene más de una con el mismo RFC.
+                    Si no está activa o no es suya, responde 422 (ADR-120).
                 lugar:
                   type: string
                   description: Lugar del endoso. Si falta, la ley presume el domicilio del endosante.
@@ -4437,6 +4440,9 @@ components:
             nombre: { type: string }
             rfc: { type: string }
             curp: { type: string }
+        endosatario_cliente_id:
+          description: ADR-120. Sólo en endosos, la cuenta de Titula que lo recibe. Null si el endosatario no tiene cuenta.
+          type: [string, 'null']
         avalado: { type: string }
         sin_responsabilidad:
           type: boolean
