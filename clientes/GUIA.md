@@ -87,7 +87,8 @@ crearTitulo ─► borrador ──firmas completas──► vigente ──► pa
    - **Tu propio texto (ADR-074).** `listarPlantillasCliente` trae las plantillas de tu organización; usa una aceptada como `plantilla_id`. Crearlas y aceptarlas lo hace una persona.
    - `sustituye`: el folio de un pagaré que éste reemplaza (mismos suscriptores y tenedor). Al emitirse el nuevo, Titula cancela el anterior (ADR-040).
    - Responde con el `folio` (`TT-` y 26 caracteres) y el título en `borrador`.
-   - **La fecha de suscripción es el día en que creas el título, en hora de la Ciudad de México, y el suscriptor debe firmar ese mismo día.** Crea el título cuando el firmante esté listo. Si no firmó, deja que expire o anúlalo y crea otro al día siguiente.
+   - **La fecha de suscripción es la del día en que firma el primero, en hora de la Ciudad de México (ADR-118).** Mientras nadie firme, el título trae `fecha_al_firmar: true`: su `fecha_suscripcion` es provisional. Si la liga se abre otro día, Titula actualiza la fecha, cambia `hash_titulo` y te avisa con `titulo.fechado`; el folio es el mismo. Con la primera firma, el texto queda fijo, y los demás suscriptores deben firmar ese mismo día. El borrador admite firma durante 30 días y hasta su vencimiento.
+   - **En producción, por ahora, no es así:** la fecha es la del día en que creas el título y el suscriptor debe firmar ese mismo día. Si no firmó, anúlalo y crea otro.
 3. **Pedir la firma.** `crearSesionFirma` con `firmante_id` (de `firmas` en el título) y `url_retorno` (su origen debe estar registrado).
    - Responde con una `url` de un solo uso, que expira en 24 horas. Llévala al firmante y no la guardes ni la escribas en bitácoras.
    - Con `verificar_identidad: true`, el firmante verifica su identidad antes de firmar: INE, CURP ante RENAPO, prueba de vida y comparación facial (ADR-019). Para eso, la persona física que firma debe tener CURP en el título.
@@ -173,7 +174,8 @@ En un juicio ejecutivo o en una oposición a la cancelación, el juez debe consu
 - [ ] Ningún monto viaja como número.
 - [ ] Tu destino de avisos valida la firma sobre los bytes, deduplica por id, vuelve a leer el título y tolera repeticiones y desorden.
 - [ ] Tienes un respaldo por si se pierde un aviso: una relectura periódica de los títulos en firma, o `listarAvisos`.
-- [ ] Tu flujo crea el título el mismo día en que el suscriptor firma.
+- [ ] En producción, tu flujo crea el título el mismo día en que el suscriptor firma (ADR-118).
+- [ ] No guardas `fecha_suscripcion` ni `hash_titulo` de un borrador como definitivos: los lees otra vez al emitirse.
 - [ ] Los orígenes de `url_retorno` que usas están registrados.
 - [ ] Manejas 401 (token nuevo), 403 (falta un alcance), 409 (conflicto de idempotencia o de estado), 422 (validación) y 5xx (reintento).
 

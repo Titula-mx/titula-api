@@ -3944,7 +3944,7 @@ components:
         serie: { $ref: './schemas/titulo-pagare.schema.json#/$defs/serie' }
         lugar_suscripcion:
           type: string
-          description: Ciudad y entidad donde se suscribe. Si falta, se usa el municipio y la entidad del lugar de pago. La fecha de suscripción es la del día en que se crea el título (hora de la Ciudad de México); el suscriptor debe firmar ese mismo día.
+          description: Ciudad y entidad donde se suscribe. Si falta, se usa el municipio y la entidad del lugar de pago. La fecha de suscripción es la del día en que firma el primero, en hora de la Ciudad de México (ADR-118). En producción, por ahora, es la del día en que se crea el título, y el suscriptor debe firmar ese mismo día.
         expira_en:
           type: string
           format: date-time
@@ -4166,6 +4166,11 @@ components:
           type: string
           enum: [sandbox, produccion]
         titulo: { $ref: './schemas/titulo-pagare.schema.json' }
+        fecha_al_firmar:
+          type: boolean
+          description: |
+            `true` mientras es borrador y nadie ha firmado: `titulo.fecha_suscripcion` será la del día en que se firme, no
+            la que trae hoy (ADR-118). No la enseñes como definitiva. En producción, por ahora, siempre es `false`.
         papel:
           description: |
             El papel con que se creó, para enseñarlo igual a quien lo ve (ADR-117). null en los títulos anteriores. No es parte del
@@ -4231,8 +4236,9 @@ components:
         emitido_en: { type: [string, 'null'], format: date-time }
         hash_titulo:
           description: >-
-            SHA-256 de los datos del título en JCS, los mismos que el PDF lleva adjuntos como titulo.json. No cambia
-            nunca. De aquí sale la huella visual del título (huella-visual.md, ADR-049).
+            SHA-256 de los datos del título en JCS, los mismos que el PDF lleva adjuntos como titulo.json. Desde la
+            primera firma no cambia nunca; antes, sólo si se firma otro día (ADR-118). De aquí sale la huella visual
+            del título (huella-visual.md, ADR-049).
           allOf: [{ $ref: './schemas/titulo-pagare.schema.json#/$defs/hash' }]
         hash_pdf_vigente:
           description: >-

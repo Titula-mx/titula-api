@@ -1,6 +1,6 @@
 {
   "formato": "titula.paquete-publico/1",
-  "commit_titula_core": "9017581ff7d845fe2149bd46c92b93c217714344",
+  "commit_titula_core": "1bc5cb8e53c95d0eb0f9456f45b7c6fc9fff07e9",
   "version_api": "0.1.0",
   "archivos": {
     ".github/workflows/comprobar.yml": {
@@ -24,8 +24,8 @@
       "bytes": 3136
     },
     "clientes/GUIA.md": {
-      "sha256": "02e1ffc1255015459f50dfe1eabeffca6bbd54951a089a4fcb20aca4e4dfab59",
-      "bytes": 22057
+      "sha256": "86fc811eb45d43c44f8158cf70be40cc5d8b813cee399ad626f90f1fe5b31a8c",
+      "bytes": 22626
     },
     "clientes/js/LEEME.md": {
       "sha256": "d86759be44d3b9ca4a729651104f37c75057d18aad50fc8580a8415986fcaf8f",
@@ -48,8 +48,8 @@
       "bytes": 2754
     },
     "spec/decisiones.md": {
-      "sha256": "111c19787199e61264b16253566ddcef22548af69af8e2ced608d633ff0a2c3d",
-      "bytes": 35008
+      "sha256": "ee6c2babf85ee231e1a553a97f27d2d9e3939aa7f402661f8a20f7f42c8aa424",
+      "bytes": 35678
     },
     "spec/ejemplos/eventos-ejemplo.json": {
       "sha256": "fd429180f69a1e438b288f8782102cf7e42c5da21295103057ece471407229d1",
@@ -64,24 +64,24 @@
       "bytes": 981
     },
     "spec/eventos.md": {
-      "sha256": "761f84c41f2106d608beeff94f56704443831a817a1979eb672e2c4b0d6d39e7",
-      "bytes": 17191
+      "sha256": "1f361a2af6db10cb90693ed0e9f46c480cbf279454ab9e22ffc3b52b95c7efcc",
+      "bytes": 17889
     },
     "spec/firma.md": {
       "sha256": "738dade43688fa53b70ce2b52f502b1799ede826746037023cfd6cd4f2234585",
       "bytes": 3723
     },
     "spec/huella-visual.md": {
-      "sha256": "d4628b17cf7cd67d67da272dd6ae89552542e000e3a4cf8aa83dd8049d6982e4",
-      "bytes": 5297
+      "sha256": "5e271cc2adfe942edfa3d7fee8777ac9044c213a3244eb301ad31b7683f5b4d6",
+      "bytes": 5366
     },
     "spec/openapi.yaml": {
-      "sha256": "a16fc27c66ee45d59ed3fb70dc5fd3b4768827bc5571c48aaa8708980219b8ac",
-      "bytes": 218132
+      "sha256": "870ef29b4ddff445e136e5615978f52f244aa1f5a5ae6516af1fc7d9f5a15b8e",
+      "bytes": 218611
     },
     "spec/schemas/evento.schema.json": {
-      "sha256": "d280f65f340a7ea4e9f1dbf2f70b3c78fbdb0b533c4074214e0cbdb8222b4eed",
-      "bytes": 5319
+      "sha256": "ef4846857c4cfdf2b0908633ebd653e4bb1a83047f389e3720856216d4e5326f",
+      "bytes": 5345
     },
     "spec/schemas/lote.schema.json": {
       "sha256": "26e81754d9ff7a232d64af8ebdf2c5efe6b82cee425d52cb594dda6aa15170c2",
@@ -128,8 +128,8 @@
       "bytes": 1324
     },
     "verificador/titula_verificar/estado.py": {
-      "sha256": "6b1c8037072d092a5beb6291f06ecaec11b086d1a98d310141861c9f9aab779a",
-      "bytes": 10317
+      "sha256": "5c3814eb25958e93737745d222bdb4bc9a88ef430015083a19cab7c6186c9178",
+      "bytes": 10570
     }
   }
 }

@@ -282,3 +282,6 @@ Opcional. `revisarFolio` recibe la lista de actos que una persona de tu organiza
 
 ## ADR-117 · Cada organización elige el papel del pagaré en pantalla
 Con `cambiarPapel` eliges uno de seis papeles de seguridad para ver tus pagarés en pantalla. Si no eliges, va tu logotipo al agua cuando tienes marca propia, o `cadena`, el de Titula. Cada título conserva en `papel` el suyo, y quien lo recibe por endoso ve el mismo. Es presentación: no cambia el pagaré, su PDF ni su huella.
+
+## ADR-118 · La fecha de suscripción es la del día en que se firma
+Mientras nadie firme, el pagaré toma la fecha del día en que se abre la liga para firmarlo. Sólo cambia la fecha; el folio es el mismo. El título trae `fecha_al_firmar: true` mientras su fecha es provisional, y cada cambio te llega con el aviso `titulo.fechado`: con él cambian `titulo.fecha_suscripcion`, `hash_titulo` y `hash_pdf_vigente`. Con la primera firma el texto queda fijo, y los demás suscriptores deben firmar ese mismo día. Un borrador admite firma durante 30 días y hasta su vencimiento. Todavía no existe en producción: ahí la fecha es la del día en que creas el título.

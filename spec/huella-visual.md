@@ -10,7 +10,7 @@ La huella visual es un dibujo (un guilloché) que sale de la huella SHA-256 de u
 
 `H`: 32 bytes de un SHA-256. Un título muestra dos:
 
-- **La huella del título** (`hash_titulo`): el SHA-256 de los datos del título en JCS (RFC 8785), los mismos que el PDF lleva adjuntos como `titulo.json`. No cambia nunca y se puede recalcular con el puro archivo.
+- **La huella del título** (`hash_titulo`): el SHA-256 de los datos del título en JCS (RFC 8785), los mismos que el PDF lleva adjuntos como `titulo.json`. Desde la primera firma no cambia nunca (antes, sólo si se firma otro día: ADR-118) y se puede recalcular con el puro archivo.
 - **La huella de la versión** (`hash_pdf_vigente`): el SHA-256 del PDF vigente. Cambia con cada firma o acto firmado dentro del título (ADR-026).
 
 La huella del título no se publica junto al folio en la verificación pública: los datos de un título se pueden adivinar en parte, y su huella serviría para confirmar una suposición (ADR-049).
