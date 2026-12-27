@@ -44,6 +44,16 @@ export const OPERACIONES = Object.freeze({
   anularTitulo: op("POST", "/v1/titulos/{folio}/anulacion", { idempotencia: true }),
   agregarAval: op("POST", "/v1/titulos/{folio}/avales", { idempotencia: true }),
   endosarTitulo: op("POST", "/v1/titulos/{folio}/endosos", { idempotencia: true }),
+  buscarBoveda: op("POST", "/v1/bovedas/busqueda"),
+  crearEntrega: op("POST", "/v1/titulos/{folio}/entregas", { idempotencia: true }),
+  listarEntregas: op("GET", "/v1/titulos/{folio}/entregas"),
+  listarEntregasAbiertas: op("GET", "/v1/entregas"),
+  retirarEntrega: op("POST", "/v1/titulos/{folio}/entregas/{entrega_id}/retiro", { idempotencia: true }),
+  listarCopiasSimples: op("GET", "/v1/copias-simples"),
+  descargarCopiaSimple: op("GET", "/v1/copias-simples/{folio}/documento", { respuesta: "binaria" }),
+  obtenerEntrega: op("GET", "/v1/entregas/{token}", { publica: true }),
+  rechazarEntrega: op("POST", "/v1/entregas/{token}/rechazo", { publica: true }),
+  abrirBoveda: op("POST", "/v1/entregas/{token}/boveda", { publica: true }),
   registrarPago: op("POST", "/v1/titulos/{folio}/pagos", { idempotencia: true }),
   cancelarTitulo: op("POST", "/v1/titulos/{folio}/cancelacion", { idempotencia: true }),
   revisarCancelacion: op("POST", "/v1/titulos/{folio}/cancelacion/revision", { idempotencia: true }),
@@ -188,6 +198,7 @@ export class ErrorUso extends Error {
  * @property {string} [webhook_id]  Parámetro de ruta de eliminarWebhook, cambiarSecretoWebhook y reactivarWebhook.
  * @property {string} [persona_id]  Parámetro de ruta de cambiarRolesPersona y quitarAccesoPersona.
  * @property {string} [consulta_id]  Parámetro de ruta de revocarConsultaJudicial.
+ * @property {string} [entrega_id]  Parámetro de ruta de retirarEntrega.
  * @property {string} [oficio_id]  Parámetro de ruta de descargarOficioJudicial, verPaginaOficioJudicial y resolverOficioJudicial.
  * @property {number} [pagina]  Parámetro de ruta de verPaginaOficioJudicial, desde 1.
  * @property {string} [codigo]  Código de consulta judicial (consultarTituloJudicial).
@@ -234,6 +245,16 @@ export class ErrorUso extends Error {
  * @property {Operacion} anularTitulo  Exige `idempotencia`.
  * @property {Operacion} agregarAval  Exige `idempotencia`.
  * @property {Operacion} endosarTitulo  Exige `idempotencia`.
+ * @property {Operacion} buscarBoveda  Si un RFC ya tiene bóveda (ADR-121).
+ * @property {Operacion} crearEntrega  Invita a abrir su bóveda a quien va a recibir el título. Exige `idempotencia`.
+ * @property {Operacion} listarEntregas  Las invitaciones que mandaste para ese título.
+ * @property {Operacion} listarEntregasAbiertas  Las tuyas en todos los títulos, o las que vienen en camino.
+ * @property {Operacion} retirarEntrega  Exige `idempotencia`.
+ * @property {Operacion} listarCopiasSimples  Los títulos que ya entregaste.
+ * @property {OperacionDescarga} descargarCopiaSimple  PDF sin efectos cambiarios de un título que entregaste.
+ * @property {Operacion} obtenerEntrega  Con el `token` de la liga: lo que ve quien va a recibir.
+ * @property {Operacion} rechazarEntrega  Con el `token` de la liga.
+ * @property {Operacion} abrirBoveda  Con el `token` de la liga. Empieza el alta, sin costo.
  * @property {Operacion} registrarPago  Exige `idempotencia`.
  * @property {Operacion} cancelarTitulo  Exige `idempotencia`. Por resolución judicial registra una solicitud (202).
  * @property {Operacion} revisarCancelacion  Exige `idempotencia`. Sólo una persona distinta de quien pidió (ADR-039, ADR-070).
