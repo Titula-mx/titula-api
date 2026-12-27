@@ -99,7 +99,7 @@ crearTitulo ─► borrador ──firmas completas──► vigente ──► pa
 5. **Confirmar el resultado** por avisos (sección 6) o con `obtenerTitulo`, nunca por la URL de regreso. Con todas las firmas, Titula registra la constancia NOM-151 y `titulo.emitido`: el título queda `vigente`, con el beneficiario como tenedor.
 6. **Circular y cobrar.**
    - `agregarAval`: avales posteriores.
-   - `endosarTitulo`: endosos en propiedad, en procuración o en garantía. Se firman dentro del PDF del título (ADR-026).
+   - `endosarTitulo`: endosos en propiedad, en procuración o en garantía. Se firman dentro del PDF del título (ADR-026). Titula encuentra la cuenta del endosatario por su RFC (ADR-120).
    - `listarOperaciones` y `listarOperacionesDelTitulo`: los avales y endosos que iniciaste y esperan firma, para volver a pedir su liga (ADR-041).
    - `registrarPago`: pagos parciales o totales, validados contra el CEP. Con saldo cero, el título queda `pagado`.
    - `obtenerAdeudo`: lo que se debe a una fecha, con intereses y moratorios. `descargarPaqueteDemanda`: el pagaré, el expediente, la ficha y la liquidación, para el abogado.

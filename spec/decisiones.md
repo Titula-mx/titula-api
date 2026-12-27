@@ -288,3 +288,6 @@ Mientras nadie firme, el pagaré toma la fecha del día en que se abre la liga p
 
 ## ADR-119 · El borrador se anula solo cuando pasa su plazo para firmarse
 Con `expira_en` al crear el título dices hasta cuándo se puede firmar: con zona horaria y a no más de 30 días. Al llegar la hora nadie más firma, y en unos minutos te llega `titulo.anulado` con `motivo` `expirado`, aunque alguien ya hubiera firmado. Sin `expira_en`, el borrador no se anula solo.
+
+## ADR-120 · El pagaré endosado llega a una cuenta del endosatario, comprobada por su RFC
+Al endosar ya no necesitas `endosatario_cliente_id`: Titula busca la cuenta del endosatario por su RFC. Si lo mandas, tiene que ser una cuenta activa suya; si no, responde 422. Hace falta sólo cuando esa persona tiene más de una cuenta. Se comprueba otra vez al firmar: si la cuenta se dio de baja, la firma responde 409 y se pide el endoso de nuevo. `listarOperaciones` dice en `endosatario_cliente_id` a qué cuenta va, o null si el endosatario no tiene.
