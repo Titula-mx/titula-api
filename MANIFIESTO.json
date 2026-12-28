@@ -1,6 +1,6 @@
 {
   "formato": "titula.paquete-publico/1",
-  "commit_titula_core": "e30779ae8e1271f7826d38865c9f52c85d325aba",
+  "commit_titula_core": "72a93d6aea383d8e4bd0938feb91616708ee3fb1",
   "version_api": "0.1.0",
   "archivos": {
     ".github/workflows/comprobar.yml": {
@@ -76,8 +76,8 @@
       "bytes": 5366
     },
     "spec/openapi.yaml": {
-      "sha256": "2f1551d6a08f24411d9d992c77ce62529f6c6bd8ed7441b7a3f14ca436cbd6bf",
-      "bytes": 309820
+      "sha256": "6526ce2155c2af2dc26cc1a7c4eb389721e72b120d3f185fdb69877b69d98e64",
+      "bytes": 309821
     },
     "spec/schemas/evento.schema.json": {
       "sha256": "56a402c001c0d988ba8fb3f02d0a4edd9ed25b204d2a2675c844c23b5252e2c7",

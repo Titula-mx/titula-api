@@ -1556,7 +1556,7 @@ paths:
         boleta de inscripción en el Registro Público de la Propiedad y de Comercio. Pueden venir en el mismo PDF. Hacen falta
         las dos.
 
-        Lupa, la IA de Titula, lee la escritura; la boleta con texto se lee sin IA. Titula compara las dos y contesta punto por
+        Lupai, la IA de Titula, lee la escritura; la boleta con texto se lee sin IA. Titula compara las dos y contesta punto por
         punto, con la página de cada respuesta. Lo que no se pudo confirmar queda en `revisar`. No califica las facultades: eso
         lo hace una persona con `confirmarLecturaPoder`.
 
