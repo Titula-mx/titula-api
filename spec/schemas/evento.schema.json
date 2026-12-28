@@ -41,7 +41,10 @@
         "sello.renovado",
         "titulo.sellado",
         "vigencia.confirmada",
-        "titulo.fechado"
+        "titulo.fechado",
+        "garantia.liberada",
+        "procuracion.cancelada",
+        "aviso.recibido"
       ],
       "description": "Los anclajes públicos no son eventos de un título: viven en una bitácora global de lotes y cada evento obtiene su prueba de inclusión (ver eventos.md)."
     },
@@ -110,7 +113,8 @@
               "constancia_representacion",
               "comprobante_pago_cep",
               "anclaje",
-              "respuesta_ocsp"
+              "respuesta_ocsp",
+              "acuse_aviso"
             ]
           },
           "hash": { "$ref": "titulo-pagare.schema.json#/$defs/hash" },

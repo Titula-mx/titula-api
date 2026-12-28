@@ -535,8 +535,8 @@ paths:
       description: |
         Sólo el cliente de Titula que controla al tenedor actual puede iniciar el endoso. Queda pendiente hasta que el endosante (el tenedor) firma una constancia de endoso con los requisitos del art. 29 LGTOC: endosatario, clase, lugar y fecha.
         - En propiedad: cambia el tenedor. El control del título por API pasa a la cuenta de Titula del endosatario.
-        - En procuración: el tenedor no cambia; el procurador puede registrar pagos.
-        - En garantía: el tenedor no cambia; mientras la garantía esté vigente no se admiten más endosos.
+        - En procuración: el tenedor no cambia; el procurador puede registrar pagos. Quien lo tiene en procuración puede endosarlo otra vez en procuración (art. 35 LGTOC, ADR-124), y nada más.
+        - En garantía: el tenedor no cambia; mientras la garantía esté vigente no se admiten más endosos. Termina con `liberarGarantia`.
         En propiedad y en garantía, el endosatario tiene que tener bóveda en Titula (ADR-121): el endoso y la entrega son un solo acto. Si no la tiene, 409: invítalo con `crearEntrega`. En producción, por ahora, no se exige.
         La cuenta que recibe es siempre la del endosatario (ADR-120): Titula la busca por su RFC, y si mandas `endosatario_cliente_id` tiene que ser suya. Se comprueba al pedir el endoso y otra vez al firmarlo.
         No se admiten endosos de títulos pagados, cancelados o anulados. Para endosar muchos a la misma persona en un solo acto, `crearLoteEndoso`.
@@ -606,6 +606,10 @@ paths:
               required: [folios]
               properties:
                 folios: { $ref: '#/components/schemas/FoliosLote' }
+                clase:
+                  type: string
+                  enum: [propiedad, procuracion, garantia, liberacion]
+                  description: 'Con `liberacion`, dice cuáles puedes liberar juntos de su garantía (ADR-124). Las demás dan lo mismo.'
       responses:
         '200':
           description: Revisión.
@@ -794,6 +798,280 @@ paths:
             application/pdf:
               schema: { type: string, format: binary }
         '404': { $ref: '#/components/responses/NoEncontrado' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/titulos/{folio}/liberacion:
+    parameters:
+      - $ref: '#/components/parameters/Folio'
+    post:
+      tags: [Circulación]
+      operationId: liberarGarantia
+      summary: Liberar un pagaré de la garantía
+      description: |
+        ADR-124. Sólo quien lo tiene en garantía. Queda pendiente hasta que firma con su e.firma, y entonces el dueño lo puede volver a
+        endosar. No se deshace: para volver a la garantía hace falta otro endoso. Se firma en un espacio propio de la hoja de endosos,
+        mientras después quede otro; si no, encima del endoso en garantía. Para liberar varios con una firma, `crearLoteLiberacion`.
+        Por ahora sólo existe en el sandbox.
+      security:
+        - oauth2: [titulos:endosar]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [motivo]
+              properties:
+                motivo: { $ref: '#/components/schemas/MotivoLiberacion' }
+                lugar: { type: string, maxLength: 200 }
+                representante:
+                  description: Quién firma por la empresa acreedora, como en `endosarTitulo` (ADR-114).
+                  $ref: './schemas/titulo-pagare.schema.json#/$defs/representante'
+                representacion: { $ref: '#/components/schemas/RepresentacionActo' }
+      responses:
+        '202':
+          description: Liberación pendiente de firma.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OperacionPendiente' }
+        '403': { $ref: '#/components/responses/Prohibido' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        '409': { $ref: '#/components/responses/Conflicto' }
+        '422': { $ref: '#/components/responses/NoProcesable' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/titulos/{folio}/procuraciones/{operacion_id}/cancelacion:
+    parameters:
+      - $ref: '#/components/parameters/Folio'
+      - name: operacion_id
+        in: path
+        required: true
+        description: El `operacion_id` del endoso en procuración, en `circulacion.endosos`.
+        schema: { type: string, pattern: '^op_[0-9A-HJKMNP-TV-Z]{26}$' }
+    post:
+      tags: [Circulación]
+      operationId: cancelarProcuracion
+      summary: Quitarle a alguien el encargo de cobrar un pagaré
+      description: |
+        ADR-124, arts. 35 y 41 LGTOC. Lo hace quien dio el endoso en procuración o el tenedor del pagaré, con su e.firma. Se firma
+        encima de ese endoso, con una raya. Con él terminan los que quien cobraba le dio a otros. Lo cobrado hasta entonces se queda.
+        Por ahora sólo existe en el sandbox.
+      security:
+        - oauth2: [titulos:endosar]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                revocar_consultas:
+                  type: boolean
+                  default: false
+                  description: Apagar también los códigos de consulta judicial que habilitó quien cobraba. Déjalos si el juicio sigue.
+                lugar: { type: string, maxLength: 200 }
+                representante:
+                  description: Quién firma por la empresa, como en `endosarTitulo` (ADR-114).
+                  $ref: './schemas/titulo-pagare.schema.json#/$defs/representante'
+                representacion: { $ref: '#/components/schemas/RepresentacionActo' }
+      responses:
+        '202':
+          description: Cancelación pendiente de firma.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OperacionPendiente' }
+        '403': { $ref: '#/components/responses/Prohibido' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        '409': { $ref: '#/components/responses/Conflicto' }
+        '422': { $ref: '#/components/responses/NoProcesable' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/titulos/{folio}/peticiones-liberacion:
+    parameters:
+      - $ref: '#/components/parameters/Folio'
+    post:
+      tags: [Circulación]
+      operationId: pedirLiberacion
+      summary: Pedirle a quien lo tiene en garantía que lo libere
+      description: |
+        ADR-124. La pide el dueño. Quien lo tiene en garantía recibe un correo y ve la petición en su bóveda. No es un acto cambiario: el
+        pagaré sigue en garantía hasta que él lo libere. Una abierta por pagaré.
+      security:
+        - oauth2: [titulos:endosar]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                mensaje: { type: string, maxLength: 500 }
+                comprobante:
+                  description: Huella de un documento que ya subiste con `subirDocumento`, como el comprobante del pago o el finiquito.
+                  $ref: './schemas/titulo-pagare.schema.json#/$defs/hash'
+      responses:
+        '201':
+          description: Petición enviada.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PeticionLiberacion' }
+        '403': { $ref: '#/components/responses/Prohibido' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        '409': { $ref: '#/components/responses/Conflicto' }
+        '422': { $ref: '#/components/responses/NoProcesable' }
+        '429': { $ref: '#/components/responses/Error' }
+        default: { $ref: '#/components/responses/Error' }
+    get:
+      tags: [Circulación]
+      operationId: listarPeticionesLiberacion
+      summary: Las peticiones para liberar un pagaré
+      description: ADR-124. Las ven el dueño que las hizo y quien lo tiene en garantía. De la más nueva a la más vieja.
+      security:
+        - oauth2: [titulos:leer]
+      responses:
+        '200':
+          description: Peticiones.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PeticionesLiberacion' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/titulos/{folio}/peticiones-liberacion/{peticion_id}/recordatorio:
+    parameters:
+      - $ref: '#/components/parameters/Folio'
+      - $ref: '#/components/parameters/PeticionLiberacionId'
+    post:
+      tags: [Circulación]
+      operationId: recordarPeticionLiberacion
+      summary: Recordarle a quien lo tiene en garantía que se lo pediste
+      description: ADR-124. Vuelve a mandar el correo. Una vez cada 24 horas; antes, 409.
+      security:
+        - oauth2: [titulos:endosar]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: Recordada.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PeticionLiberacion' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        '409': { $ref: '#/components/responses/Conflicto' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/titulos/{folio}/peticiones-liberacion/{peticion_id}/retiro:
+    parameters:
+      - $ref: '#/components/parameters/Folio'
+      - $ref: '#/components/parameters/PeticionLiberacionId'
+    post:
+      tags: [Circulación]
+      operationId: retirarPeticionLiberacion
+      summary: Retirar la petición
+      description: ADR-124. Sólo quien la hizo, mientras siga abierta.
+      security:
+        - oauth2: [titulos:endosar]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: Retirada.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PeticionLiberacion' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        '409': { $ref: '#/components/responses/Conflicto' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/titulos/{folio}/peticiones-liberacion/{peticion_id}/comprobante:
+    parameters:
+      - $ref: '#/components/parameters/Folio'
+      - $ref: '#/components/parameters/PeticionLiberacionId'
+    get:
+      tags: [Circulación]
+      operationId: descargarComprobantePeticion
+      summary: El comprobante que mandó quien pide la liberación
+      description: ADR-124. Lo ven quien lo mandó y quien tiene el pagaré en garantía.
+      security:
+        - oauth2: [titulos:leer]
+      responses:
+        '200':
+          description: PDF.
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        '409': { $ref: '#/components/responses/Conflicto' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/peticiones-liberacion:
+    get:
+      tags: [Circulación]
+      operationId: listarPeticionesLiberacionAbiertas
+      summary: Las peticiones de liberación que siguen abiertas
+      description: ADR-124. Las que te hicieron (`recibidas`, por omisión) o las que hiciste (`enviadas`), en todos los pagarés.
+      security:
+        - oauth2: [titulos:leer]
+      parameters:
+        - name: relacion
+          in: query
+          schema: { type: string, enum: [recibidas, enviadas], default: recibidas }
+      responses:
+        '200':
+          description: Peticiones.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PeticionesLiberacion' }
+        '422': { $ref: '#/components/responses/NoProcesable' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/liberaciones-por-lote:
+    post:
+      tags: [Circulación]
+      operationId: crearLoteLiberacion
+      summary: Liberar de su garantía varios pagarés con una sola firma
+      description: |
+        ADR-124. Para los pagarés de un mismo dueño que tienes en garantía. Queda por firmar y sigue igual que un lote de endosos:
+        `crearSesionFirmaLote`, `obtenerLoteEndoso`, `retirarLoteEndoso` y `descargarActaLote`. Se liberan todos o ninguno. En el lote,
+        `clase` es `liberacion`, `endosante` es el acreedor que firma y `endosatario`, el dueño. Revísalos antes con `revisarLoteEndoso`
+        y `clase: liberacion`. Por ahora sólo existe en el sandbox.
+      security:
+        - oauth2: [titulos:endosar]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [folios, motivo]
+              properties:
+                folios: { $ref: '#/components/schemas/FoliosLote' }
+                motivo: { $ref: '#/components/schemas/MotivoLiberacion' }
+                lugar: { type: string, minLength: 2, maxLength: 200 }
+                representante:
+                  description: Quién firma por la empresa acreedora, como en `endosarTitulo` (ADR-114).
+                  $ref: './schemas/titulo-pagare.schema.json#/$defs/representante'
+                representacion: { $ref: '#/components/schemas/RepresentacionActo' }
+      responses:
+        '201':
+          description: Lote por firmar.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LoteEndosoDetalle' }
+        '409': { $ref: '#/components/responses/Conflicto' }
+        '422': { $ref: '#/components/responses/NoProcesable' }
         default: { $ref: '#/components/responses/Error' }
 
   /v1/bovedas/busqueda:
@@ -1167,7 +1445,7 @@ paths:
           schema: { type: string, enum: [pendiente_firma, registrada, cancelada], default: pendiente_firma }
         - name: tipo
           in: query
-          schema: { type: string, enum: [aval, endoso] }
+          schema: { type: string, enum: [aval, endoso, liberacion, cancelacion_procuracion] }
       responses:
         '200':
           description: Operaciones.
@@ -2849,6 +3127,381 @@ paths:
         '422': { $ref: '#/components/responses/NoProcesable' }
         default: { $ref: '#/components/responses/Error' }
 
+  /v1/organizacion/cuenta-cobro:
+    get:
+      tags: [Organización]
+      operationId: obtenerCuentaCobro
+      summary: La cuenta en la que quieres que te paguen
+      description: |
+        ADR-125. Es la que ven los deudores en los avisos. `por_cambiar` es un cambio que todavía no vale.
+      security:
+        - oauth2: [titulos:leer]
+      responses:
+        '200':
+          description: La cuenta que vale hoy y el cambio en espera.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CuentaCobro' }
+        default: { $ref: '#/components/responses/Error' }
+
+    put:
+      tags: [Organización]
+      operationId: ponerCuentaCobro
+      x-solo-persona: true
+      x-autenticacion-reciente: true
+      summary: Poner o cambiar la cuenta de cobro
+      description: |
+        ADR-125. Sólo una persona que administra. Una CLABE, a nombre de la organización. La primera vale al instante; un cambio
+        espera 24 horas y se puede detener con `detenerCambioCuentaCobro`. En los dos casos reciben un correo todos los que
+        administran. Cuando cambia, los avisos ya mandados dejan de valer. Por ahora sólo existe en el sandbox.
+      security:
+        - oauth2: [organizacion:administrar]
+      parameters:
+        - $ref: '#/components/parameters/TokenIdentidad'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [clabe]
+              properties:
+                clabe: { type: string, pattern: '^[0-9]{18}$', description: Se comprueba su dígito verificador y su banco. }
+      responses:
+        '200':
+          description: Como quedó.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CuentaCobro' }
+        '409': { $ref: '#/components/responses/Conflicto' }
+        '422': { $ref: '#/components/responses/NoProcesable' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/organizacion/cuenta-cobro/detencion:
+    post:
+      tags: [Organización]
+      operationId: detenerCambioCuentaCobro
+      x-solo-persona: true
+      summary: Detener un cambio de cuenta que todavía no vale
+      description: ADR-125. Cualquiera que administre la organización, mientras no pasen las 24 horas.
+      security:
+        - oauth2: [organizacion:administrar]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: Como quedó.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CuentaCobro' }
+        '409': { $ref: '#/components/responses/Conflicto' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/avisos-deudores/revision:
+    post:
+      tags: [Circulación]
+      operationId: revisarAvisoDeudores
+      summary: A quiénes habría que avisarles que sus pagarés cambiaron de dueño
+      description: |
+        ADR-125. Junta por deudor los pagarés que endosaste o que te endosaron, con el correo que venía en cada uno o el último que
+        usaste. No manda nada. Si `cuenta` es null, quien los tiene todavía no pone su cuenta de cobro. Con el RFC de cada quien va
+        su `clave`, que se usa al mandar.
+      security:
+        - oauth2: [titulos:endosar]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [folios]
+              properties:
+                folios: { $ref: '#/components/schemas/FoliosLote' }
+      responses:
+        '200':
+          description: Los deudores, a quién hay que pagarle y qué pagarés no pueden ir.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RevisionAvisoDeudores' }
+        '422': { $ref: '#/components/responses/NoProcesable' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/avisos-deudores:
+    get:
+      tags: [Circulación]
+      operationId: listarAvisosDeudores
+      summary: Los avisos que mandaste y los que se mandaron a tu favor
+      description: ADR-125. Los 100 más recientes, con cuántos deudores van en cada estado.
+      security:
+        - oauth2: [titulos:leer]
+      responses:
+        '200':
+          description: Del más reciente al más viejo.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [datos]
+                properties:
+                  datos: { type: array, items: { $ref: '#/components/schemas/AvisoDeudores' } }
+        default: { $ref: '#/components/responses/Error' }
+
+    post:
+      tags: [Circulación]
+      operationId: avisarDeudores
+      summary: Avisarle a cada deudor a quién pagarle ahora
+      description: |
+        ADR-125, arts. 427 y 428 LGTOC. Lo manda quien endosó los pagarés en propiedad o quien los tiene hoy; todos deben tener el mismo
+        dueño. Un correo por deudor, con una liga: el correo no lleva la cuenta. Con `correos` pones o corriges el de cada quien por su
+        `clave`; con null, a ése no se le escribe y sale en `faltantes`. A quien no confirme se le recuerda una vez, a los tres días. En
+        el sandbox sólo salen correos al equipo de Titula. Por ahora sólo existe en el sandbox.
+      security:
+        - oauth2: [titulos:endosar]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [folios]
+              properties:
+                folios: { $ref: '#/components/schemas/FoliosLote' }
+                correos:
+                  type: object
+                  additionalProperties: { type: [string, 'null'], format: email }
+      responses:
+        '201':
+          description: El envío, con cada deudor.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AvisoDeudoresDetalle' }
+        '409':
+          description: Falta la cuenta de cobro de quien los tiene, o algún pagaré no puede ir; `errores` dice cuáles.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problema' }
+        '422': { $ref: '#/components/responses/NoProcesable' }
+        '429': { $ref: '#/components/responses/Error' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/avisos-deudores/{envio_id}:
+    parameters:
+      - $ref: '#/components/parameters/EnvioId'
+    get:
+      tags: [Circulación]
+      operationId: obtenerAvisoDeudores
+      summary: Cómo va cada deudor
+      description: ADR-125. Lo ven quien lo mandó y quien tiene los pagarés.
+      security:
+        - oauth2: [titulos:leer]
+      responses:
+        '200':
+          description: El envío, con cada deudor.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AvisoDeudoresDetalle' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/avisos-deudores/{envio_id}/acuses:
+    parameters:
+      - $ref: '#/components/parameters/EnvioId'
+    get:
+      tags: [Circulación]
+      operationId: descargarAcusesDeudores
+      summary: Todos los acuses, con sus constancias NOM-151
+      description: ADR-125. Un .zip con el acuse en PDF y la constancia de cada deudor que confirmó.
+      security:
+        - oauth2: [titulos:leer]
+      responses:
+        '200':
+          description: Archivo .zip.
+          content:
+            application/zip:
+              schema: { type: string, format: binary }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        '409': { $ref: '#/components/responses/Conflicto' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/avisos-deudores/{envio_id}/faltantes:
+    parameters:
+      - $ref: '#/components/parameters/EnvioId'
+    get:
+      tags: [Circulación]
+      operationId: descargarDeudoresPorNotificar
+      summary: Los que no han confirmado, para que un fedatario les notifique
+      description: |
+        ADR-125, art. 427, fracción III, LGTOC. Con su domicilio, sus pagarés y lo que se les notifica. La CLABE completa sólo sale
+        cuando lo pide quien tiene los pagarés; a quien los endosó le sale la terminación.
+      security:
+        - oauth2: [titulos:leer]
+      responses:
+        '200':
+          description: PDF.
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        '409': { $ref: '#/components/responses/Conflicto' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/avisos-deudores/{envio_id}/deudores/{deudor_id}/recordatorio:
+    parameters:
+      - $ref: '#/components/parameters/EnvioId'
+      - $ref: '#/components/parameters/DeudorAvisadoId'
+    post:
+      tags: [Circulación]
+      operationId: recordarDeudor
+      summary: Volver a escribirle a un deudor
+      description: ADR-125. Una vez al día, mientras no confirme.
+      security:
+        - oauth2: [titulos:endosar]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: El envío como quedó.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AvisoDeudoresDetalle' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        '409': { $ref: '#/components/responses/Conflicto' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/avisos-deudores/{envio_id}/deudores/{deudor_id}/correo:
+    parameters:
+      - $ref: '#/components/parameters/EnvioId'
+      - $ref: '#/components/parameters/DeudorAvisadoId'
+    post:
+      tags: [Circulación]
+      operationId: cambiarCorreoDeudor
+      summary: Poner o corregir el correo de un deudor y mandarle el aviso
+      description: ADR-125. No cambia el correo que está en el pagaré.
+      security:
+        - oauth2: [titulos:endosar]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [correo]
+              properties:
+                correo: { type: string, format: email }
+      responses:
+        '200':
+          description: El envío como quedó.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AvisoDeudoresDetalle' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        '409': { $ref: '#/components/responses/Conflicto' }
+        '422': { $ref: '#/components/responses/NoProcesable' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/avisos-deudores/{envio_id}/deudores/{deudor_id}/acuse:
+    parameters:
+      - $ref: '#/components/parameters/EnvioId'
+      - $ref: '#/components/parameters/DeudorAvisadoId'
+    get:
+      tags: [Circulación]
+      operationId: descargarAcuseDeudor
+      summary: El acuse de un deudor
+      security:
+        - oauth2: [titulos:leer]
+      responses:
+        '200':
+          description: PDF, con sus datos adjuntos en JSON.
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/avisos-deudor/{token}:
+    parameters:
+      - $ref: '#/components/parameters/TokenAviso'
+    get:
+      tags: [Circulación]
+      operationId: obtenerAvisoDeudor
+      summary: Lo que ve el deudor al abrir su aviso
+      description: |
+        ADR-125. Pública, con el secreto de la liga. La cuenta sólo viene si el aviso sigue valiendo.
+      security: []
+      responses:
+        '200':
+          description: El aviso.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AvisoDeudor' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/avisos-deudor/{token}/enterado:
+    parameters:
+      - $ref: '#/components/parameters/TokenAviso'
+    post:
+      tags: [Circulación]
+      operationId: confirmarAvisoDeudor
+      summary: «Enterado»
+      description: |
+        ADR-125. Deja un acuse en PDF con constancia NOM-151 y un evento `aviso.recibido` en cada pagaré. No reconoce la deuda ni la
+        cambia. Repetirlo no hace nada.
+      security: []
+      responses:
+        '200':
+          description: El aviso, ya confirmado.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AvisoDeudor' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        '409': { $ref: '#/components/responses/Conflicto' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/avisos-deudor/{token}/ya-pague:
+    parameters:
+      - $ref: '#/components/parameters/TokenAviso'
+    post:
+      tags: [Circulación]
+      operationId: declararPagoPrevio
+      summary: El deudor dice que ya le pagó a quien los tenía antes
+      description: ADR-125. No registra ningún pago. Se les avisa a quien mandó el aviso y a quien tiene los pagarés.
+      security: []
+      responses:
+        '200':
+          description: El aviso, con lo que dijo.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AvisoDeudor' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        '409': { $ref: '#/components/responses/Conflicto' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/avisos-deudor/{token}/acuse:
+    parameters:
+      - $ref: '#/components/parameters/TokenAviso'
+    get:
+      tags: [Circulación]
+      operationId: descargarMiAcuse
+      summary: El acuse, para el deudor
+      security: []
+      responses:
+        '200':
+          description: PDF, con sus datos adjuntos en JSON.
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        default: { $ref: '#/components/responses/Error' }
+
   /v1/endosos:
     get:
       tags: [Circulación]
@@ -4186,6 +4839,27 @@ components:
       in: path
       required: true
       schema: { type: string, pattern: '^le_[0-9A-HJKMNP-TV-Z]{26}$' }
+    PeticionLiberacionId:
+      name: peticion_id
+      in: path
+      required: true
+      schema: { type: string, pattern: '^pe_[0-9A-HJKMNP-TV-Z]{26}$' }
+    EnvioId:
+      name: envio_id
+      in: path
+      required: true
+      schema: { type: string, pattern: '^ad_[0-9A-HJKMNP-TV-Z]{26}$' }
+    DeudorAvisadoId:
+      name: deudor_id
+      in: path
+      required: true
+      schema: { type: string, pattern: '^dn_[0-9A-HJKMNP-TV-Z]{26}$' }
+    TokenAviso:
+      name: token
+      in: path
+      required: true
+      description: El secreto que viene después de `#` en la liga del correo.
+      schema: { type: string, minLength: 20, maxLength: 100 }
     TokenRelacion:
       name: token
       in: path
@@ -4425,12 +5099,12 @@ components:
       description: |
         ADR-122. `vigente` y `vencido`, por cobrar. `pagado`, aunque ya se haya cerrado. `cancelado`, por otra causa. `regreso`, volvió
         a tu bóveda. `transferido`, quien lo recibió se lo endosó a otro; en procuración, que terminó porque endosaste el pagaré.
-        `entregado`, lo habías recibido y ya no ves qué pasó después.
-      enum: [vigente, vencido, pagado, cancelado, regreso, transferido, entregado]
+        `entregado`, lo habías recibido y ya no ves qué pasó después. `terminado`, se liberó la garantía o se canceló la procuración (ADR-124).
+      enum: [vigente, vencido, pagado, cancelado, regreso, transferido, entregado, terminado]
 
     CuentaSituaciones:
       type: object
-      required: [vigente, vencido, pagado, cancelado, regreso, transferido, entregado]
+      required: [vigente, vencido, pagado, cancelado, regreso, transferido, entregado, terminado]
       properties:
         vigente: { type: integer, minimum: 0 }
         vencido: { type: integer, minimum: 0 }
@@ -4439,6 +5113,7 @@ components:
         regreso: { type: integer, minimum: 0 }
         transferido: { type: integer, minimum: 0 }
         entregado: { type: integer, minimum: 0 }
+        terminado: { type: integer, minimum: 0 }
 
     EndosoCompartido:
       type: object
@@ -4501,7 +5176,7 @@ components:
               required: [en, situacion]
               properties:
                 en: { type: string, format: date-time }
-                situacion: { type: string, enum: [regreso, transferido] }
+                situacion: { type: string, enum: [regreso, transferido, terminado] }
 
     EndosoHecho:
       allOf:
@@ -4527,13 +5202,171 @@ components:
       enum: [por_firmar, registrado, retirado, vencido]
       description: '`vencido`: pasaron sus siete días sin firmarse. Ninguno de los que no son `registrado` tuvo efectos.'
 
+    CuentaCobro:
+      type: object
+      required: [titular, vigente, por_cambiar]
+      properties:
+        titular: { type: string, description: La organización. La cuenta tiene que estar a su nombre; Titula no lo comprueba con el banco. }
+        vigente: { oneOf: [{ $ref: '#/components/schemas/Clabe' }, { type: 'null' }] }
+        por_cambiar: { oneOf: [{ $ref: '#/components/schemas/Clabe' }, { type: 'null' }] }
+    Clabe:
+      type: object
+      required: [clabe, banco, vigente_desde]
+      properties:
+        clabe: { type: string, pattern: '^[0-9]{18}$' }
+        banco: { type: string }
+        vigente_desde: { type: string, format: date-time }
+    CuentaCorta:
+      type: object
+      description: Lo que ve quien avisa. Completa, sólo la ven el deudor y quien la puso.
+      required: [banco, terminacion]
+      properties:
+        banco: { type: string }
+        terminacion: { type: string, pattern: '^[0-9]{4}$' }
+    PagareAvisado:
+      type: object
+      required: [folio, saldo, vencimiento, hash_titulo]
+      properties:
+        folio: { type: string }
+        saldo: { $ref: './schemas/titulo-pagare.schema.json#/$defs/dinero' }
+        vencimiento: { $ref: './schemas/titulo-pagare.schema.json#/$defs/vencimiento' }
+        hash_titulo: { $ref: './schemas/titulo-pagare.schema.json#/$defs/hash' }
+    RevisionAvisoDeudores:
+      type: object
+      required: [de, para, cuenta, deudores, no_pueden, totales]
+      properties:
+        de: { oneOf: [{ $ref: '#/components/schemas/PersonaBreve' }, { type: 'null' }], description: Quien los endosó. }
+        para: { oneOf: [{ $ref: '#/components/schemas/PersonaBreve' }, { type: 'null' }], description: Quien los tiene. }
+        cuenta: { oneOf: [{ $ref: '#/components/schemas/CuentaCorta' }, { type: 'null' }] }
+        deudores:
+          type: array
+          items:
+            type: object
+            required: [clave, tipo, nombre, rfc, correo, por_cobrar, pagares]
+            properties:
+              clave: { type: string, description: Su RFC; si no tiene, su CURP o su nombre. }
+              tipo: { type: string, enum: [fisica, moral] }
+              nombre: { type: string }
+              rfc: { type: [string, 'null'] }
+              correo: { type: [string, 'null'] }
+              por_cobrar: { $ref: './schemas/titulo-pagare.schema.json#/$defs/dinero' }
+              pagares: { type: array, items: { $ref: '#/components/schemas/PagareAvisado' } }
+        no_pueden:
+          type: array
+          items:
+            type: object
+            required: [folio, motivo, detalle]
+            properties:
+              folio: { type: string }
+              motivo:
+                type: string
+                enum: [no_encontrado, no_es_tuyo, sin_endoso, sin_saldo, otra_moneda, sin_boveda, otro_dueno, otro_endosante, ya_avisado]
+              detalle: { type: string }
+        totales:
+          type: object
+          required: [titulos, deudores, saldos]
+          properties:
+            titulos: { type: integer, minimum: 0 }
+            deudores: { type: integer, minimum: 0 }
+            saldos: { type: array, items: { $ref: './schemas/titulo-pagare.schema.json#/$defs/dinero' } }
+    EstadoAvisoDeudor:
+      type: string
+      enum: [enterado, visto, enviado, rebotado, no_salio, sin_correo]
+      description: |
+        `visto`: lo abrió y no ha confirmado. `rebotado`: su correo no existe. `no_salio`: el correo no se pudo mandar; recuérdaselo.
+    AvisoDeudores:
+      type: object
+      required: [id, relacion, creado_en, de, para, cuenta, vigencia, titulos, resumen]
+      properties:
+        id: { type: string, pattern: '^ad_[0-9A-HJKMNP-TV-Z]{26}$' }
+        relacion: { type: string, enum: [enviado, recibido], description: '`recibido`: lo mandó otra persona, a tu favor.' }
+        creado_en: { type: string, format: date-time }
+        de: { $ref: '#/components/schemas/PersonaBreve' }
+        para: { $ref: '#/components/schemas/PersonaBreve' }
+        cuenta: { $ref: '#/components/schemas/CuentaCorta' }
+        vigencia:
+          type: string
+          enum: [vigente, otra_cuenta, otro_dueno]
+          description: Si quien los tiene cambió de cuenta o ya no los tiene, hay que avisar de nuevo.
+        titulos: { type: integer, minimum: 1 }
+        resumen:
+          type: object
+          description: Cuántos deudores hay en cada estado.
+          required: [enterado, visto, enviado, rebotado, no_salio, sin_correo]
+          additionalProperties: { type: integer, minimum: 0 }
+    AvisoDeudoresDetalle:
+      allOf:
+        - $ref: '#/components/schemas/AvisoDeudores'
+        - type: object
+          required: [deudores]
+          properties:
+            deudores:
+              type: array
+              items:
+                type: object
+                required: [id, tipo, nombre, rfc, correo, estado, ultimo_envio, visto_en, enterado_en, ya_pago_en, por_cobrar, pagares]
+                properties:
+                  id: { type: string, pattern: '^dn_[0-9A-HJKMNP-TV-Z]{26}$' }
+                  tipo: { type: string, enum: [fisica, moral] }
+                  nombre: { type: string }
+                  rfc: { type: [string, 'null'] }
+                  correo: { type: [string, 'null'] }
+                  estado: { $ref: '#/components/schemas/EstadoAvisoDeudor' }
+                  ultimo_envio: { type: [string, 'null'], format: date-time }
+                  visto_en: { type: [string, 'null'], format: date-time }
+                  enterado_en: { type: [string, 'null'], format: date-time }
+                  ya_pago_en: { type: [string, 'null'], format: date-time, description: Dijo que ya le había pagado a quien los tenía antes. }
+                  por_cobrar: { $ref: './schemas/titulo-pagare.schema.json#/$defs/dinero' }
+                  pagares:
+                    type: array
+                    description: Con el saldo que tenían al avisar.
+                    items: { $ref: '#/components/schemas/PagareAvisado' }
+    AvisoDeudor:
+      type: object
+      required: [estado, deudor, de, para, cuenta, enterado_en, ya_pago_en, pagares]
+      properties:
+        estado:
+          type: string
+          enum: [vigente, otra_cuenta, otro_dueno, sin_saldo]
+          description: Sólo con `vigente` hay cuenta. En los demás casos no hay que pagar con este aviso.
+        deudor:
+          type: object
+          required: [tipo, nombre, rfc]
+          properties:
+            tipo: { type: string, enum: [fisica, moral] }
+            nombre: { type: string }
+            rfc: { type: [string, 'null'] }
+        de: { $ref: '#/components/schemas/PersonaBreve' }
+        para: { $ref: '#/components/schemas/PersonaBreve' }
+        cuenta:
+          oneOf:
+            - type: object
+              required: [clabe, banco]
+              properties:
+                clabe: { type: string, pattern: '^[0-9]{18}$' }
+                banco: { type: string }
+            - type: 'null'
+        enterado_en: { type: [string, 'null'], format: date-time }
+        ya_pago_en: { type: [string, 'null'], format: date-time }
+        pagares:
+          type: array
+          items:
+            allOf:
+              - $ref: '#/components/schemas/PagareAvisado'
+              - type: object
+                required: [estado, endosado_en]
+                properties:
+                  estado: { type: string }
+                  endosado_en: { type: string, format: date-time }
     MotivoFueraDeLote:
       type: string
-      enum: [no_encontrado, no_lo_tienes, no_vigente, en_garantia, cancelacion, sustitucion, por_firmar, en_otro_lote, sin_espacio, identidad]
+      enum: [no_encontrado, no_lo_tienes, no_vigente, en_garantia, cancelacion, sustitucion, por_firmar, en_otro_lote, sin_espacio, identidad,
+             sin_garantia, aparte]
       description: |
         `no_lo_tienes`: lo puedes ver, pero hoy lo tiene otro. `no_vigente`: borrador, pagado, cancelado o anulado. `por_firmar`: ya
         tiene un endoso con su liga abierta. `sin_espacio`: su hoja de endosos está llena o es de una plantilla sin hoja.
-        `identidad`: pide verificar la identidad de quien firma; endósalo aparte.
+        `identidad`: pide verificar la identidad de quien firma; fírmalo aparte. Al liberar (ADR-124), `sin_garantia`: no lo tienes
+        en garantía; `aparte`: su garantía se firmó en una constancia aparte, así que se libera solo.
 
     PagareDeLote:
       type: object
@@ -4560,7 +5393,7 @@ components:
         vencimiento: { type: object }
         hash_titulo: { $ref: './schemas/titulo-pagare.schema.json#/$defs/hash' }
         posterior_al_vencimiento: { type: boolean, description: 'Ya venció: su endoso surte efectos de cesión ordinaria (art. 37 LGTOC).' }
-        espacios_libres: { type: integer, minimum: 1, description: 'Lugares que le quedan en su hoja de endosos y avales, contando el de este endoso.' }
+        espacios_libres: { type: integer, minimum: 0, description: 'Lugares que le quedan en su hoja de endosos y avales, contando el de este acto.' }
 
     TotalesLote:
       type: object
@@ -4613,14 +5446,18 @@ components:
 
     LoteEndoso:
       type: object
-      required: [id, numero, estado, relacion, clase, endosante, endosatario, sin_responsabilidad, lugar, creado_en, vence, cerrado_en,
+      required: [id, numero, estado, relacion, clase, motivo, endosante, endosatario, sin_responsabilidad, lugar, creado_en, vence, cerrado_en,
                  totales, firmados, hash_lista]
       properties:
         id: { type: string, pattern: '^le_[0-9A-HJKMNP-TV-Z]{26}$' }
         numero: { type: string, description: 'El que se imprime en cada endoso y en el acta.' }
         estado: { $ref: '#/components/schemas/EstadoLoteEndoso' }
         relacion: { type: string, enum: [enviados, recibidos] }
-        clase: { type: string, enum: [propiedad, garantia, procuracion] }
+        clase: { type: string, enum: [propiedad, garantia, procuracion, liberacion] }
+        motivo:
+          description: Sólo en una liberación (ADR-124); en los demás, null.
+          type: [string, 'null']
+          enum: [pago, acuerdo, null]
         endosante: { $ref: '#/components/schemas/PersonaBreve' }
         endosatario: { $ref: '#/components/schemas/PersonaBreve' }
         sin_responsabilidad: { type: boolean }
@@ -4643,6 +5480,37 @@ components:
             pagares:
               type: array
               items: { $ref: '#/components/schemas/PagareDeLote' }
+
+    MotivoLiberacion:
+      type: string
+      enum: [pago, acuerdo]
+      description: '`pago`, se pagó lo que garantizaba. `acuerdo`, se libera aunque la obligación siga.'
+
+    PeticionLiberacion:
+      type: object
+      required: [id, folio, estado, relacion, propietario, acreedor, mensaje, tiene_comprobante, creada_en, recordada_en]
+      properties:
+        id: { type: string, pattern: '^pe_[0-9A-HJKMNP-TV-Z]{26}$' }
+        folio: { type: string }
+        estado:
+          type: string
+          enum: [abierta, atendida, retirada, sin_efecto]
+          description: '`atendida`, ya se liberó. `sin_efecto`, el pagaré se pagó o se canceló.'
+        relacion: { type: string, enum: [enviada, recibida] }
+        propietario: { $ref: '#/components/schemas/PersonaBreve' }
+        acreedor: { $ref: '#/components/schemas/PersonaBreve' }
+        mensaje: { type: [string, 'null'] }
+        tiene_comprobante: { type: boolean }
+        creada_en: { type: string, format: date-time }
+        recordada_en: { type: [string, 'null'], format: date-time }
+
+    PeticionesLiberacion:
+      type: object
+      required: [datos]
+      properties:
+        datos:
+          type: array
+          items: { $ref: '#/components/schemas/PeticionLiberacion' }
 
     PapelAccesoRelacion:
       type: string
@@ -4685,9 +5553,13 @@ components:
 
     CopiaSimple:
       type: object
-      required: [folio, importe, vencimiento, suscriptores, endosatario, sin_responsabilidad, entregado_en]
+      required: [folio, acto, importe, vencimiento, suscriptores, endosatario, sin_responsabilidad, entregado_en]
       properties:
         folio: { type: string }
+        acto:
+          type: string
+          enum: [endoso, liberacion]
+          description: 'Con qué lo entregaste. En una `liberacion` (ADR-124), `endosatario` es el dueño, a quien se lo dejaste libre.'
         importe: { $ref: './schemas/titulo-pagare.schema.json#/$defs/dinero' }
         vencimiento: { type: object }
         suscriptores: { type: array, items: { type: string } }
@@ -5336,6 +6208,11 @@ components:
           description: |
             Con qué carácter ves hoy este título (ADR-121). Si tienes varios, el más fuerte: quien lo emitió y todavía lo tiene
             es `tenedor`; quien lo emitió y ya lo endosó en propiedad, `emisor`. En un borrador, `emisor`.
+        tu_encargo:
+          type: [string, 'null']
+          description: |
+            Si lo cobras por encargo, el `operacion_id` del endoso en procuración con que lo haces (ADR-124); está en
+            `circulacion.endosos`. Los que hayas pasado tú traen este mismo valor en `procuracion_de`.
         expira_en:
           description: Hasta cuándo se puede firmar, si se pidió al crearlo (ADR-119). null si no. No es parte del título ni de su huella.
           type: [string, 'null']
@@ -5441,11 +6318,30 @@ components:
               items:
                 type: object
                 properties:
+                  numero: { type: integer, minimum: 1, description: 'Su lugar entre los endosos del pagaré.' }
+                  operacion_id: { type: string }
                   clase: { type: string }
                   endosante: { $ref: './schemas/titulo-pagare.schema.json#/$defs/persona' }
                   endosatario: { $ref: './schemas/titulo-pagare.schema.json#/$defs/persona' }
                   sin_responsabilidad: { type: boolean }
                   fecha: { type: string, format: date-time }
+                  espacio: { type: [integer, 'null'], description: 'Dónde está en la hoja «Endosos y avales». Null si está en una constancia aparte.' }
+                  procuracion_de: { type: [string, 'null'], description: 'ADR-124. Si lo dio quien cobraba por encargo, el `operacion_id` del endoso con que lo cobraba.' }
+                  termino:
+                    description: ADR-124. Cómo dejó de surtir efectos un endoso en garantía o en procuración. Null si sigue o si es en propiedad.
+                    oneOf:
+                      - type: 'null'
+                      - type: object
+                        required: [clase, fecha, motivo, por, operacion_id]
+                        properties:
+                          clase:
+                            type: string
+                            enum: [liberado, cancelado, endoso_en_propiedad]
+                            description: '`liberado`, la garantía. `cancelado`, la procuración. `endoso_en_propiedad`, terminó porque el pagaré cambió de dueño.'
+                          fecha: { type: string, format: date-time }
+                          motivo: { type: [string, 'null'], enum: [pago, acuerdo, null] }
+                          por: { $ref: './schemas/titulo-pagare.schema.json#/$defs/persona' }
+                          operacion_id: { type: string }
             avales_posteriores:
               type: array
               items:
@@ -5560,7 +6456,7 @@ components:
         id: { type: string }
         tipo:
           type: string
-          enum: [aval, endoso]
+          enum: [aval, endoso, liberacion, cancelacion_procuracion]
         estado:
           type: string
           enum: [pendiente_firma, registrada, expirada]
@@ -5574,7 +6470,8 @@ components:
           description: |
             Espacio de la hoja «Endosos y avales» del título donde se firmará el acto (ADR-026). Si falta, el título no
             tiene espacio libre y el acto se firma en una constancia aparte. Desde la plantilla v9 (ADR-088) no hay
-            constancias aparte: sin espacio libre, pedir el acto responde 409.
+            constancias aparte: sin espacio libre, pedir el acto responde 409. Los actos que terminan un endoso (ADR-124) se
+            firman encima de él y no gastan espacio.
 
     Operacion:
       type: object
@@ -5582,7 +6479,7 @@ components:
       properties:
         id: { type: string }
         folio: { type: string }
-        tipo: { type: string, enum: [aval, endoso] }
+        tipo: { type: string, enum: [aval, endoso, liberacion, cancelacion_procuracion] }
         estado: { type: string, enum: [pendiente_firma, registrada, cancelada] }
         creada_en: { type: string, format: date-time }
         registrada_en:
@@ -5613,7 +6510,18 @@ components:
           description: ADR-061. Sólo en endosos.
         lugar:
           type: string
-          description: ADR-061. Sólo en endosos, si se indicó.
+          description: ADR-061. En los endosos y en los actos que los terminan, si se indicó.
+        endoso_operacion_id:
+          type: string
+          description: ADR-124. En una liberación o una cancelación, el endoso que termina.
+        motivo: { $ref: '#/components/schemas/MotivoLiberacion' }
+        propietario:
+          description: ADR-124. En una liberación, de quién queda libre el pagaré.
+          type: object
+          properties:
+            nombre: { type: string }
+            rfc: { type: string }
+            curp: { type: string }
         importe_titulo:
           description: ADR-060. El importe del título, para mostrarlo junto a la operación.
           allOf: [{ $ref: './schemas/titulo-pagare.schema.json#/$defs/dinero' }]

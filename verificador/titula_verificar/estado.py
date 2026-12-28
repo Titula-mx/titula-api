@@ -55,7 +55,7 @@ def calcular(eventos: list[dict], hoy: dt.date | None = None) -> dict:
     espacios_ocupados = 0  # ADR-062: espacios de la hoja «Endosos y avales» ya firmados
     circulacion = {"en_garantia": False, "acreedor_prendario": None, "procuradores": [],
                    "endosos": [], "avales_posteriores": [], "pagos": []}
-    procurador_clientes: set[str] = set()
+    procuraciones: list[dict] = []  # las que siguen vivas, con la cuenta de quien cobra (ADR-124)
     garantia_cliente = None
     claves_rastreo: set[str] = set()
     operaciones_registradas: set[str] = set()
@@ -63,6 +63,11 @@ def calcular(eventos: list[dict], hoy: dt.date | None = None) -> dict:
     cancelacion_pendiente = None
     pagado_el = None
     entregas: list[dict] = []  # ADR-121: qué cuenta lo entregó y en qué evento
+
+    def terminar(endosos: list[dict], clase: str, e: dict, **mas) -> None:
+        """ADR-124: un endoso que ya no surte efectos, con el hecho que lo terminó."""
+        for x in endosos:
+            x["termino"] = {"clase": clase, "fecha": e["ocurrido_en"], "motivo": None, "por": None, "operacion_id": None, **mas}
     cierre = None  # ADR-091: con qué se cerró, su huella y, cuando exista, el sello
 
     for e in eventos[1:]:
@@ -97,23 +102,41 @@ def calcular(eventos: list[dict], hoy: dt.date | None = None) -> dict:
                 ultimo_pdf = d["hash_documento"]  # ADR-026: el endoso se firmó dentro del título
                 espacios_ocupados += 1
             operaciones_registradas.add(d["operacion_id"])
-            circulacion["endosos"].append({
+            endoso = {
+                "numero": len(circulacion["endosos"]) + 1, "operacion_id": d["operacion_id"],
                 "clase": d["clase"], "endosante": d["endosante"], "endosatario": d["endosatario"],
-                "sin_responsabilidad": d["sin_responsabilidad"], "fecha": e["ocurrido_en"]})
+                "sin_responsabilidad": d["sin_responsabilidad"], "fecha": e["ocurrido_en"],
+                "espacio": d["espacio"] if d.get("en_titulo") else None, "procuracion_de": d.get("procuracion_de"), "termino": None}
+            circulacion["endosos"].append(endoso)
             if d["clase"] == "propiedad":
                 entregas.append({"cliente": tenedor_cliente, "secuencia": e["secuencia"]})
                 tenedor = d["endosatario"]
                 tenedor_cliente = d.get("endosatario_cliente_id")
-                procurador_clientes.clear()
-                circulacion["procuradores"] = []
+                terminar([x["endoso"] for x in procuraciones], "endoso_en_propiedad", e, por=d["endosante"], operacion_id=d["operacion_id"])
+                procuraciones = []
             elif d["clase"] == "procuracion":
-                circulacion["procuradores"].append(d["endosatario"])
-                if d.get("endosatario_cliente_id"):
-                    procurador_clientes.add(d["endosatario_cliente_id"])
+                procuraciones.append({"endoso": endoso, "cliente": d.get("endosatario_cliente_id")})
             elif d["clase"] == "garantia":
                 circulacion["en_garantia"] = True
                 circulacion["acreedor_prendario"] = d["endosatario"]
                 garantia_cliente = d.get("endosatario_cliente_id")
+        elif t == "garantia.liberada":  # ADR-124
+            if d.get("en_titulo"):
+                ultimo_pdf = d["hash_documento"]
+                espacios_ocupados += not d.get("tachado")
+            operaciones_registradas.add(d["operacion_id"])
+            terminar([x for x in circulacion["endosos"] if x["operacion_id"] == d["endoso_operacion_id"]], "liberado", e,
+                     motivo=d["motivo"], por=d["acreedor"], operacion_id=d["operacion_id"])
+            entregas.append({"cliente": garantia_cliente, "secuencia": e["secuencia"]})
+            circulacion["en_garantia"], circulacion["acreedor_prendario"], garantia_cliente = False, None, None
+        elif t == "procuracion.cancelada":  # ADR-124: con ella terminan las que salieron de esa
+            if d.get("en_titulo"):
+                ultimo_pdf = d["hash_documento"]
+            operaciones_registradas.add(d["operacion_id"])
+            ids_ = {d["endoso_operacion_id"], *d["termina"]}
+            terminar([x["endoso"] for x in procuraciones if x["endoso"]["operacion_id"] in ids_], "cancelado", e,
+                     por=d["cancela"], operacion_id=d["operacion_id"])
+            procuraciones = [x for x in procuraciones if x["endoso"]["operacion_id"] not in ids_]
         elif t == "pago.registrado":
             pagado += Decimal(d["importe"]["monto"])
             if d.get("clave_rastreo"):
@@ -145,6 +168,7 @@ def calcular(eventos: list[dict], hoy: dt.date | None = None) -> dict:
             cierre["sello"] = {"hash_documento": d["hash_documento"], "hash_constancia": d["hash_constancia_cierre"],
                                "sellado_en": e["ocurrido_en"], "simulado": d["simulado"]}
 
+    circulacion["procuradores"] = [x["endoso"]["endosatario"] for x in procuraciones]
     saldo = None
     if estado in ("vigente", "pagado", "cancelado"):
         saldo = {"monto": f"{Decimal(titulo['importe']['monto']) - pagado:.2f}",
@@ -181,7 +205,8 @@ def calcular(eventos: list[dict], hoy: dt.date | None = None) -> dict:
         "_control": {
             "emisor": emisor_id,
             "tenedor": tenedor_cliente,
-            "procuradores": procurador_clientes,
+            "procuradores": {x["cliente"] for x in procuraciones} - {None},
+            "procuraciones": [{"operacion_id": x["endoso"]["operacion_id"], "cliente": x["cliente"]} for x in procuraciones],
             "garantia": garantia_cliente,
             "claves_rastreo": claves_rastreo,
             "operaciones_registradas": operaciones_registradas,
