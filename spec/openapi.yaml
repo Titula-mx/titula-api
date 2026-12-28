@@ -2639,6 +2639,310 @@ paths:
         '422': { $ref: '#/components/responses/NoProcesable' }
         default: { $ref: '#/components/responses/Error' }
 
+  /v1/endosos:
+    get:
+      tags: [Circulación]
+      operationId: listarEndosos
+      summary: Los endosos que firmaste, a quién y cómo está cada pagaré
+      description: |
+        ADR-122. Un renglón por endoso, del más reciente al más viejo. `situacion` es la de ese endoso al `corte`: deja de contar
+        cuando el pagaré regresa a tu bóveda o quien lo recibió se lo pasa a otro. De un pagaré que recibiste y volviste a
+        endosar ya no ves qué pasó después: `entregado`, sin saldo. Las fechas son las de registro.
+      security:
+        - oauth2: [titulos:leer]
+      parameters:
+        - name: endosatario
+          in: query
+          description: Su RFC, o su nombre si no tiene RFC.
+          schema: { type: string, minLength: 2, maxLength: 300 }
+        - name: clase
+          in: query
+          schema: { type: string, enum: [propiedad, garantia, procuracion] }
+        - name: situacion
+          in: query
+          description: Una o varias, separadas por comas.
+          style: form
+          explode: false
+          schema:
+            type: array
+            minItems: 1
+            items: { $ref: '#/components/schemas/SituacionEndoso' }
+        - $ref: '#/components/parameters/Corte'
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limite'
+      responses:
+        '200':
+          description: Página de endosos.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [corte, completo, datos, siguiente_cursor]
+                properties:
+                  corte: { type: string, format: date }
+                  completo:
+                    type: boolean
+                    description: false si quedaron títulos sin recalcular en esta consulta; vuelve a pedirla.
+                  datos: { type: array, items: { $ref: '#/components/schemas/EndosoHecho' } }
+                  siguiente_cursor: { type: [string, 'null'] }
+        '422': { $ref: '#/components/responses/NoProcesable' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/endosos/resumen:
+    get:
+      tags: [Circulación]
+      operationId: resumenEndosos
+      summary: Cuánto endosaste a cada quien
+      description: |
+        ADR-122. Por endosatario, del que tiene más por cobrar al que menos. Los saldos son de los vigentes y vencidos, por
+        moneda.
+      security:
+        - oauth2: [titulos:leer]
+      parameters:
+        - $ref: '#/components/parameters/Corte'
+      responses:
+        '200':
+          description: Resumen.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [corte, completo, endosos, situaciones, saldos, endosatarios]
+                properties:
+                  corte: { type: string, format: date }
+                  completo: { type: boolean }
+                  endosos: { type: integer, minimum: 0 }
+                  situaciones: { $ref: '#/components/schemas/CuentaSituaciones' }
+                  saldos: { type: array, items: { $ref: './schemas/titulo-pagare.schema.json#/$defs/dinero' } }
+                  endosatarios:
+                    type: array
+                    items:
+                      type: object
+                      required: [endosatario, persona, endosos, por_cobrar, clases, situaciones, saldos, ultimo_en, accesos]
+                      properties:
+                        endosatario: { type: string, description: El valor que acepta `listarEndosos`. }
+                        persona: { $ref: '#/components/schemas/PersonaBreve' }
+                        endosos: { type: integer, minimum: 1 }
+                        por_cobrar: { type: integer, minimum: 0, description: Vigentes y vencidos. }
+                        clases:
+                          type: object
+                          description: Cuántos endosos de cada clase.
+                          additionalProperties: { type: integer, minimum: 1 }
+                        situaciones: { $ref: '#/components/schemas/CuentaSituaciones' }
+                        saldos: { type: array, items: { $ref: './schemas/titulo-pagare.schema.json#/$defs/dinero' } }
+                        ultimo_en: { type: string, format: date-time }
+                        accesos: { type: integer, minimum: 0, description: Personas de fuera que hoy pueden ver la relación. }
+        '422': { $ref: '#/components/responses/NoProcesable' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/accesos-relacion:
+    post:
+      tags: [Circulación]
+      operationId: crearAccesoRelacion
+      summary: Darle a alguien de fuera acceso a la relación de un endosatario
+      description: |
+        ADR-122. Le llega un correo con una liga secreta de sólo lectura. Ve los pagarés que le endosaste a esa persona, incluidos
+        los que endoses mientras dure el acceso, a la fecha que elija. No ve avales, domicilios ni a quién se transfirieron
+        después, y no puede bajar ni operar los pagarés.
+      security:
+        - oauth2: [titulos:endosar]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [endosatario, nombre, empresa, correo]
+              properties:
+                endosatario: { type: string, minLength: 2, maxLength: 300, description: 'Su RFC, o su nombre si no tiene RFC.' }
+                nombre: { type: string, minLength: 3, maxLength: 120, description: 'De quien la va a ver, con apellidos.' }
+                empresa: { type: string, minLength: 2, maxLength: 200 }
+                correo: { type: string, format: email }
+                papel: { $ref: '#/components/schemas/PapelAccesoRelacion' }
+                dias: { type: integer, minimum: 1, maximum: 365, default: 90 }
+                ocultar_personas_fisicas:
+                  type: boolean
+                  default: true
+                  description: Los deudores que son personas físicas salen como «Persona física 1», siempre con el mismo número.
+      responses:
+        '201':
+          description: Acceso abierto. `liga` y `token` sólo vienen aquí.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/AccesoRelacion'
+                  - type: object
+                    required: [liga, token, correo_enviado]
+                    properties:
+                      liga: { type: [string, 'null'], description: 'La del correo, por si se la mandas tú. Es un secreto.' }
+                      token: { type: string }
+                      correo_enviado: { type: boolean, description: 'Si es false, mándale tú la liga.' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        '422': { $ref: '#/components/responses/NoProcesable' }
+        '429': { $ref: '#/components/responses/Error' }
+        default: { $ref: '#/components/responses/Error' }
+    get:
+      tags: [Circulación]
+      operationId: listarAccesosRelacion
+      summary: Quién puede ver tus relaciones
+      description: ADR-122. Los accesos abiertos, del más nuevo al más viejo; con `cerrados=true`, también los vencidos y los que quitaste. A lo más 200.
+      security:
+        - oauth2: [titulos:leer]
+      parameters:
+        - name: endosatario
+          in: query
+          schema: { type: string, minLength: 2, maxLength: 300 }
+        - name: cerrados
+          in: query
+          schema: { type: boolean, default: false }
+      responses:
+        '200':
+          description: Accesos.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [datos]
+                properties:
+                  datos: { type: array, items: { $ref: '#/components/schemas/AccesoRelacion' } }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/accesos-relacion/{acceso_id}/revocacion:
+    parameters:
+      - name: acceso_id
+        in: path
+        required: true
+        schema: { type: string, pattern: '^ar_[0-9A-HJKMNP-TV-Z]{26}$' }
+    post:
+      tags: [Circulación]
+      operationId: revocarAccesoRelacion
+      summary: Quitar un acceso
+      description: ADR-122. Deja de servir en ese momento. Repetirlo no cambia nada.
+      security:
+        - oauth2: [titulos:endosar]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: Quitado.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AccesoRelacion' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/relaciones/{token}:
+    parameters:
+      - $ref: '#/components/parameters/TokenRelacion'
+    get:
+      tags: [Circulación]
+      operationId: obtenerRelacion
+      summary: Lo que ve quien recibió acceso a una relación
+      description: ADR-122. Pública, con el secreto de la liga. Sólo lectura.
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/Corte'
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limite'
+      responses:
+        '200':
+          description: Página de la relación.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [de, persona, acceso, corte, completo, total, datos, siguiente_cursor]
+                properties:
+                  de:
+                    type: object
+                    required: [nombre]
+                    properties:
+                      nombre: { type: string }
+                  persona: { $ref: '#/components/schemas/PersonaBreve' }
+                  acceso:
+                    type: object
+                    required: [nombre, empresa, papel, vence, personas_fisicas_ocultas]
+                    properties:
+                      nombre: { type: string }
+                      empresa: { type: string }
+                      papel: { $ref: '#/components/schemas/PapelAccesoRelacion' }
+                      vence: { type: string, format: date-time }
+                      personas_fisicas_ocultas: { type: boolean }
+                  corte: { type: string, format: date }
+                  completo: { type: boolean }
+                  total: { type: integer, minimum: 0, description: Endosos en la relación al corte. }
+                  datos: { type: array, items: { $ref: '#/components/schemas/EndosoCompartido' } }
+                  siguiente_cursor: { type: [string, 'null'] }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        '410':
+          description: El acceso venció o lo quitaron.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problema' }
+        '422': { $ref: '#/components/responses/NoProcesable' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/relaciones/{token}/pruebas:
+    parameters:
+      - $ref: '#/components/parameters/TokenRelacion'
+    get:
+      tags: [Circulación]
+      operationId: obtenerPruebasRelacion
+      summary: Con qué comprobar los endosos de una relación
+      description: |
+        ADR-122. Pública, con el secreto de la liga. Por cada endoso, en el mismo orden que la relación: su evento completo y las
+        huellas de los eventos que siguen hasta el último. Con eso se recalcula la huella del endoso (JCS y SHA-256) y se sigue la
+        cadena. No comprueba el deudor, el importe ni los pagos. `endoso` es null si alguna de sus partes es persona física.
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - name: limite
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+      responses:
+        '200':
+          description: Página de pruebas.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [datos, siguiente_cursor]
+                properties:
+                  datos:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, folio, endoso, cadena]
+                      properties:
+                        id: { type: string }
+                        folio: { type: string }
+                        endoso:
+                          oneOf:
+                            - { type: 'null' }
+                            - { $ref: './schemas/evento.schema.json' }
+                        cadena:
+                          type: array
+                          description: Del endoso al último evento.
+                          items:
+                            type: object
+                            required: [secuencia, hash, hash_anterior]
+                            properties:
+                              secuencia: { type: integer, minimum: 1 }
+                              hash: { $ref: './schemas/titulo-pagare.schema.json#/$defs/hash' }
+                              hash_anterior: { $ref: './schemas/titulo-pagare.schema.json#/$defs/hash' }
+                  siguiente_cursor: { type: [string, 'null'] }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        '410':
+          description: El acceso venció o lo quitaron.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problema' }
+        default: { $ref: '#/components/responses/Error' }
+
   /v1/entregas:
     get:
       tags: [Circulación]
@@ -3662,6 +3966,17 @@ components:
       required: true
       description: Valor único por operación (por ejemplo un UUID). Se guarda 30 días.
       schema: { type: string, minLength: 16, maxLength: 128 }
+    Corte:
+      name: corte
+      in: query
+      description: 'Como estaba al terminar ese día en la Ciudad de México. Por omisión, hoy. No puede ser después de hoy.'
+      schema: { type: string, format: date }
+    TokenRelacion:
+      name: token
+      in: path
+      required: true
+      description: El de la liga del correo. Es un secreto.
+      schema: { type: string }
     Cursor:
       name: cursor
       in: query
@@ -3713,7 +4028,7 @@ components:
 
     CarteraResumen:
       type: object
-      required: [relacion, calculado_en, completo, totales, fuera, grupos, por_estado, saldos_vencidos, por_mes]
+      required: [relacion, calculado_en, completo, totales, fuera, grupos, por_estado, cerrados_por_pago, saldos_vencidos, por_mes]
       properties:
         relacion: { type: string, enum: [emitidos, recibidos, boveda] }
         calculado_en: { type: string, format: date-time }
@@ -3744,6 +4059,10 @@ components:
             pagado: { type: integer, minimum: 0 }
             cancelado: { type: integer, minimum: 0 }
             anulado: { type: integer, minimum: 0 }
+        cerrados_por_pago:
+          type: integer
+          minimum: 0
+          description: ADR-122. Cuántos de los `cancelado` se cerraron porque se pagaron.
         saldos_vencidos:
           type: array
           description: ADR-061. Lo que suman los saldos de los vencidos, por moneda.
@@ -3878,6 +4197,129 @@ components:
         correo: { type: string }
         creada_en: { type: string, format: date-time }
         vence: { type: string, format: date-time }
+
+    PersonaBreve:
+      type: object
+      required: [nombre, rfc]
+      properties:
+        nombre: { type: string }
+        rfc: { type: [string, 'null'] }
+
+    SituacionEndoso:
+      type: string
+      description: |
+        ADR-122. `vigente` y `vencido`, por cobrar. `pagado`, aunque ya se haya cerrado. `cancelado`, por otra causa. `regreso`, volvió
+        a tu bóveda. `transferido`, quien lo recibió se lo endosó a otro; en procuración, que terminó porque endosaste el pagaré.
+        `entregado`, lo habías recibido y ya no ves qué pasó después.
+      enum: [vigente, vencido, pagado, cancelado, regreso, transferido, entregado]
+
+    CuentaSituaciones:
+      type: object
+      required: [vigente, vencido, pagado, cancelado, regreso, transferido, entregado]
+      properties:
+        vigente: { type: integer, minimum: 0 }
+        vencido: { type: integer, minimum: 0 }
+        pagado: { type: integer, minimum: 0 }
+        cancelado: { type: integer, minimum: 0 }
+        regreso: { type: integer, minimum: 0 }
+        transferido: { type: integer, minimum: 0 }
+        entregado: { type: integer, minimum: 0 }
+
+    EndosoCompartido:
+      type: object
+      required: [id, folio, clase, endosante, endosatario, endosado_en, posterior_al_vencimiento, deudores, importe, vencimiento,
+                 hash_titulo, situacion, saldo, pagos, cierre, salida]
+      properties:
+        id: { type: string, description: El del evento del endoso. }
+        folio: { type: string }
+        clase: { type: string, enum: [propiedad, garantia, procuracion] }
+        endosante: { $ref: '#/components/schemas/PersonaBreve' }
+        endosatario: { $ref: '#/components/schemas/PersonaBreve' }
+        endosado_en: { type: string, format: date-time }
+        posterior_al_vencimiento:
+          type: boolean
+          description: Art. 37 LGTOC. Surte efectos de cesión ordinaria.
+        deudores:
+          type: array
+          minItems: 1
+          description: Los suscriptores. En una relación compartida, las personas físicas pueden venir sin nombre.
+          items:
+            type: object
+            required: [tipo, nombre, rfc]
+            properties:
+              tipo: { type: string, enum: [fisica, moral] }
+              nombre: { type: string }
+              rfc: { type: [string, 'null'] }
+        importe: { $ref: './schemas/titulo-pagare.schema.json#/$defs/dinero' }
+        vencimiento: { type: object }
+        hash_titulo: { $ref: './schemas/titulo-pagare.schema.json#/$defs/hash' }
+        situacion: { $ref: '#/components/schemas/SituacionEndoso' }
+        saldo:
+          description: Lo que faltaba por cobrar al corte. Null si ya no se cobra o no lo puedes ver.
+          oneOf:
+            - { type: 'null' }
+            - { $ref: './schemas/titulo-pagare.schema.json#/$defs/dinero' }
+        pagos:
+          type: array
+          description: Todos los registrados hasta hoy, aunque el corte sea anterior. Igual `cierre` y `salida`.
+          items:
+            type: object
+            required: [registrado_en, fecha_valor, importe]
+            properties:
+              registrado_en: { type: string, format: date-time }
+              fecha_valor: { type: string, format: date }
+              importe: { $ref: './schemas/titulo-pagare.schema.json#/$defs/dinero' }
+        cierre:
+          description: Cuándo se pagó o se canceló.
+          oneOf:
+            - { type: 'null' }
+            - type: object
+              required: [en, situacion]
+              properties:
+                en: { type: string, format: date-time }
+                situacion: { type: string, enum: [pagado, cancelado] }
+        salida:
+          description: Cuándo dejó de tenerlo a quien se lo endosaste.
+          oneOf:
+            - { type: 'null' }
+            - type: object
+              required: [en, situacion]
+              properties:
+                en: { type: string, format: date-time }
+                situacion: { type: string, enum: [regreso, transferido] }
+
+    EndosoHecho:
+      allOf:
+        - $ref: '#/components/schemas/EndosoCompartido'
+        - type: object
+          required: [lo_tiene]
+          properties:
+            lo_tiene:
+              description: Quién es hoy el tenedor, si lo puedes ver.
+              oneOf:
+                - { type: 'null' }
+                - { $ref: '#/components/schemas/PersonaBreve' }
+
+    PapelAccesoRelacion:
+      type: string
+      enum: [fiduciario, auditor, calificadora, acreedor, otro]
+      default: otro
+
+    AccesoRelacion:
+      type: object
+      required: [id, endosatario, nombre, empresa, correo, papel, ocultar_personas_fisicas, estado, creado_en, vence, vista_en]
+      properties:
+        id: { type: string, pattern: '^ar_[0-9A-HJKMNP-TV-Z]{26}$' }
+        endosatario: { type: string }
+        nombre: { type: string }
+        empresa: { type: string }
+        correo: { type: string }
+        papel: { $ref: '#/components/schemas/PapelAccesoRelacion' }
+        ocultar_personas_fisicas: { type: boolean }
+        estado: { type: string, enum: [abierto, vencido, revocado] }
+        creado_en: { type: string, format: date-time }
+        vence: { type: string, format: date-time }
+        vista_en: { type: [string, 'null'], format: date-time, description: El último día que la abrió. }
 
     EntregaRecibida:
       type: object
