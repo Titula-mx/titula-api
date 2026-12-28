@@ -36,3 +36,21 @@ El firmante abre la liga de un solo uso (`/firma/{token}`) que entrega `POST /v1
 | 7. La pestaña descifra la liga y la abre | navegador de la computadora | nada |
 
 - Titula no guarda la liga en claro. El código vence a los 10 minutos y sirve una vez; el cifrado se borra al recogerlo.
+
+## Un lote de endosos (ADR-123)
+La liga `/firma-lote/{token}` la entrega `POST /v1/endosos-por-lote/{lote_id}/sesiones-firma`. La llave se abre una vez y se usa en el navegador para cada pagaré.
+
+| Paso | Dónde | Qué viaja |
+|---|---|---|
+| 1. El firmante lee la lista, elige su .cer y su .key y escribe la contraseña | navegador | nada |
+| 2. `GET /firma-lote/{token}/avance` dice qué renglones ya están firmados, por si la página se cerró | Titula → navegador | números de renglón |
+| 3. `POST /firma-lote/{token}/preparar` con el .cer y hasta 10 renglones | navegador → Titula | certificado público |
+| 4. Titula comprueba cada título y a quien firma, prepara cada PDF con su recuadro y devuelve `{datos: [{renglon, datos_a_firmar}]}` | Titula → navegador | atributos a firmar |
+| 5. El navegador firma cada uno con la llave | navegador | nada |
+| 6. `POST /firma-lote/{token}/completar` con `{firmas: [{renglon, firma}], acepto: true}`. Titula verifica, sella y pide la constancia de cada uno, y lo deja en la mesa de trabajo. Ningún título cambia | navegador → Titula | valores de firma |
+| 7. Con todos los renglones, lo mismo con el renglón 0, que es el acta del lote | ambos | — |
+| 8. `POST /firma-lote/{token}/cerrar` registra todos los endosos en una sola transacción, o ninguno | navegador → Titula | — |
+
+- El navegador puede mandar varios grupos a la vez. Si uno falla, los demás no se pierden.
+- Todas las piezas las firma el mismo certificado y el mismo día. Si cambia el día, se vuelve a firmar.
+- `GET /firma-lote/{token}/documento/{renglon}` entrega el pagaré que se va a endosar.
