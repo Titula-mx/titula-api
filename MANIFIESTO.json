@@ -1,6 +1,6 @@
 {
   "formato": "titula.paquete-publico/1",
-  "commit_titula_core": "6f185d3710399cb7c941c57951b276c51058fda0",
+  "commit_titula_core": "3c9dfd04578aca21b4ded06d2e4606f47a9bb8e0",
   "version_api": "0.1.0",
   "archivos": {
     ".github/workflows/comprobar.yml": {
@@ -24,16 +24,16 @@
       "bytes": 3136
     },
     "clientes/GUIA.md": {
-      "sha256": "77f454e0de5ea40a49b2f8bac2855fbcd6f8f4a920f9355f2fa659b12ed256b1",
-      "bytes": 23864
+      "sha256": "6308dea1c748e9dc5d980e8ffb92f3603b612718d479ddbea15a3bf4daa3081c",
+      "bytes": 24474
     },
     "clientes/js/LEEME.md": {
       "sha256": "d86759be44d3b9ca4a729651104f37c75057d18aad50fc8580a8415986fcaf8f",
       "bytes": 4766
     },
     "clientes/js/titula.mjs": {
-      "sha256": "cf2199142eeb3e04ff4dbbc82468d71347292d95a15b6fa3aafa3de761bd5e0e",
-      "bytes": 44150
+      "sha256": "dbf283e4a92f1aeb4d838af96f7902bacab528b5a5d9a0f1a6c15b7c9baeb915",
+      "bytes": 45356
     },
     "herramientas/token_zitadel.py": {
       "sha256": "a6f411b9da28543a8a32475c5f052347ef735f6a16bfa8cad258418e48827cbf",
@@ -48,8 +48,8 @@
       "bytes": 2754
     },
     "spec/decisiones.md": {
-      "sha256": "9767c56e246d7dc33a06e6864356974c03dde6fc18d75c4281b867ceef33171a",
-      "bytes": 37668
+      "sha256": "8a513a614b89c998b33da934c39c04ee5d74d664c9bc9077b9a7a38a9e3e0beb",
+      "bytes": 38975
     },
     "spec/ejemplos/eventos-ejemplo.json": {
       "sha256": "fd429180f69a1e438b288f8782102cf7e42c5da21295103057ece471407229d1",
@@ -76,8 +76,8 @@
       "bytes": 5366
     },
     "spec/openapi.yaml": {
-      "sha256": "55aa0d2edf954fc8d4022b817cd95b778f6abad08caf5e22c72631e2f3d02f3f",
-      "bytes": 235745
+      "sha256": "d6c8927ccb9bcff6cb75f9e49cc5fd701020730885bf6ac348e998f6c956c136",
+      "bytes": 255385
     },
     "spec/schemas/evento.schema.json": {
       "sha256": "ef4846857c4cfdf2b0908633ebd653e4bb1a83047f389e3720856216d4e5326f",

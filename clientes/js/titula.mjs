@@ -51,6 +51,13 @@ export const OPERACIONES = Object.freeze({
   retirarEntrega: op("POST", "/v1/titulos/{folio}/entregas/{entrega_id}/retiro", { idempotencia: true }),
   listarCopiasSimples: op("GET", "/v1/copias-simples"),
   descargarCopiaSimple: op("GET", "/v1/copias-simples/{folio}/documento", { respuesta: "binaria" }),
+  listarEndosos: op("GET", "/v1/endosos"),
+  resumenEndosos: op("GET", "/v1/endosos/resumen"),
+  crearAccesoRelacion: op("POST", "/v1/accesos-relacion", { idempotencia: true }),
+  listarAccesosRelacion: op("GET", "/v1/accesos-relacion"),
+  revocarAccesoRelacion: op("POST", "/v1/accesos-relacion/{acceso_id}/revocacion", { idempotencia: true }),
+  obtenerRelacion: op("GET", "/v1/relaciones/{token}", { publica: true }),
+  obtenerPruebasRelacion: op("GET", "/v1/relaciones/{token}/pruebas", { publica: true }),
   obtenerEntrega: op("GET", "/v1/entregas/{token}", { publica: true }),
   rechazarEntrega: op("POST", "/v1/entregas/{token}/rechazo", { publica: true }),
   abrirBoveda: op("POST", "/v1/entregas/{token}/boveda", { publica: true }),
@@ -252,6 +259,13 @@ export class ErrorUso extends Error {
  * @property {Operacion} retirarEntrega  Exige `idempotencia`.
  * @property {Operacion} listarCopiasSimples  Los títulos que ya entregaste.
  * @property {OperacionDescarga} descargarCopiaSimple  PDF sin efectos cambiarios de un título que entregaste.
+ * @property {Operacion} listarEndosos  Un renglón por endoso que firmaste, con su situación a la fecha de `corte` (ADR-122).
+ * @property {Operacion} resumenEndosos  Cuántos y cuánto queda por cobrar por endosatario.
+ * @property {Operacion} crearAccesoRelacion  Comparte la relación de un endosatario. Exige `idempotencia`.
+ * @property {Operacion} listarAccesosRelacion  Quién puede ver tus relaciones.
+ * @property {Operacion} revocarAccesoRelacion  Exige `idempotencia`.
+ * @property {Operacion} obtenerRelacion  Con el `token` de la liga: lo que ve quien recibió el acceso.
+ * @property {Operacion} obtenerPruebasRelacion  Con el `token` de la liga: con qué comprobar cada endoso.
  * @property {Operacion} obtenerEntrega  Con el `token` de la liga: lo que ve quien va a recibir.
  * @property {Operacion} rechazarEntrega  Con el `token` de la liga.
  * @property {Operacion} abrirBoveda  Con el `token` de la liga. Empieza el alta, sin costo.
