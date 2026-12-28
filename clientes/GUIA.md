@@ -161,7 +161,8 @@ En un juicio ejecutivo o en una oposición a la cancelación, el juez debe consu
 
 ## 9. Probar en el sandbox
 
-- **e.firmas de prueba** (contraseña pública `clave-prueba`). Sólo valen en el sandbox:
+- **Firmar sin archivos (ADR-126).** En el sandbox, la página de firma trae «Firmar con una e.firma de prueba». Con ese botón firma cualquier firmante ficticio, con el nombre y el RFC que tú pongas en el título.
+- **e.firmas de prueba en archivo** (contraseña pública `clave-prueba`), por si quieres probar tu propia pantalla. Sólo valen en el sandbox:
   - `efirma-deudora-moral`: Juana Pérez López (RFC PELJ800101AB1, CURP PELJ800101MDFRPN09) como representante de Deudora de Ejemplo, S.A. de C.V. (RFC DEJ180505XY2);
   - `efirma-aval-fisica`: la misma persona, como persona física.
 

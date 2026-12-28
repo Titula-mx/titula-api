@@ -5365,8 +5365,9 @@ components:
       description: |
         `no_lo_tienes`: lo puedes ver, pero hoy lo tiene otro. `no_vigente`: borrador, pagado, cancelado o anulado. `por_firmar`: ya
         tiene un endoso con su liga abierta. `sin_espacio`: su hoja de endosos está llena o es de una plantilla sin hoja.
-        `identidad`: pide verificar la identidad de quien firma; fírmalo aparte. Al liberar (ADR-124), `sin_garantia`: no lo tienes
-        en garantía; `aparte`: su garantía se firmó en una constancia aparte, así que se libera solo.
+        `identidad`: su plantilla pide verificar la identidad de quien firma; fírmalo aparte. Al revisar, si lo tiene una empresa,
+        se supone que vas a decir quién firma por ella. Al liberar (ADR-124), `sin_garantia`: no lo tienes en garantía; `aparte`: su
+        garantía se firmó en una constancia aparte, así que se libera solo.
 
     PagareDeLote:
       type: object

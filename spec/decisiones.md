@@ -306,3 +306,9 @@ Quien tiene un pagaré en garantía lo suelta con `liberarGarantia`, o con `crea
 
 ## ADR-125 · Avisarle a cada deudor a quién pagarle, y la cuenta de cobro
 Cuando un pagaré cambia de dueño, `avisarDeudores` le escribe a cada deudor. Lo manda quien lo endosó o quien lo tiene; `revisarAvisoDeudores` dice antes a quiénes, a qué correo y cuáles no pueden ir. La cuenta la pone quien cobra con `ponerCuentaCobro`: sólo una persona, y un cambio espera 24 horas. El correo nunca lleva la cuenta: el deudor la ve al abrir su liga, sin cuenta de Titula, y al tocar «Enterado» queda un acuse con constancia NOM-151 y el evento `aviso.recibido` en cada pagaré. Quien endosó sólo ve el banco y la terminación. Si el pagaré vuelve a cambiar de dueño o cambia la cuenta, el aviso deja de valer solo. A quien no confirme se le recuerda a los tres días, y `descargarDeudoresPorNotificar` trae a los que faltan para que un fedatario les notifique. Todavía no existe en producción.
+
+## ADR-126 · Firmar en el sandbox con una e.firma de prueba
+En el sandbox, la página de firma trae un segundo botón, «Firmar con una e.firma de prueba». Con él cualquier firmante ficticio puede firmar, sin archivos ni contraseña: tu navegador crea la llave, que no sale de él, y la autoridad de pruebas de Titula le pone un certificado de una hora a nombre de quien tiene que firmar en esa liga. Sirve para el pagaré, el aval, el endoso, la liberación y los lotes. En producción no existe.
+
+## ADR-128 · Un correo a quien recibe un endoso
+Cuando se registra un endoso a nombre de una organización que tiene bóveda, Titula les escribe a las personas de esa cuenta que pueden endosar: quién lo endosó, en qué clase y cuántos son. Un lote genera un solo correo. No dice quién debe, y no sustituye a tus webhooks ni a `GET /v1/titulos?relacion=recibidos`.
