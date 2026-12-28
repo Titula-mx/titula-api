@@ -65,6 +65,31 @@ export const OPERACIONES = Object.freeze({
   crearSesionFirmaLote: op("POST", "/v1/endosos-por-lote/{lote_id}/sesiones-firma", { idempotencia: true }),
   retirarLoteEndoso: op("POST", "/v1/endosos-por-lote/{lote_id}/retiro", { idempotencia: true }),
   descargarActaLote: op("GET", "/v1/endosos-por-lote/{lote_id}/acta", { respuesta: "binaria" }),
+  liberarGarantia: op("POST", "/v1/titulos/{folio}/liberacion", { idempotencia: true }),
+  crearLoteLiberacion: op("POST", "/v1/liberaciones-por-lote", { idempotencia: true }),
+  cancelarProcuracion: op("POST", "/v1/titulos/{folio}/procuraciones/{operacion_id}/cancelacion", { idempotencia: true }),
+  pedirLiberacion: op("POST", "/v1/titulos/{folio}/peticiones-liberacion", { idempotencia: true }),
+  listarPeticionesLiberacion: op("GET", "/v1/titulos/{folio}/peticiones-liberacion"),
+  listarPeticionesLiberacionAbiertas: op("GET", "/v1/peticiones-liberacion"),
+  recordarPeticionLiberacion: op("POST", "/v1/titulos/{folio}/peticiones-liberacion/{peticion_id}/recordatorio", { idempotencia: true }),
+  retirarPeticionLiberacion: op("POST", "/v1/titulos/{folio}/peticiones-liberacion/{peticion_id}/retiro", { idempotencia: true }),
+  descargarComprobantePeticion: op("GET", "/v1/titulos/{folio}/peticiones-liberacion/{peticion_id}/comprobante", { respuesta: "binaria" }),
+  revisarAvisoDeudores: op("POST", "/v1/avisos-deudores/revision"),
+  avisarDeudores: op("POST", "/v1/avisos-deudores", { idempotencia: true }),
+  listarAvisosDeudores: op("GET", "/v1/avisos-deudores"),
+  obtenerAvisoDeudores: op("GET", "/v1/avisos-deudores/{envio_id}"),
+  recordarDeudor: op("POST", "/v1/avisos-deudores/{envio_id}/deudores/{deudor_id}/recordatorio", { idempotencia: true }),
+  cambiarCorreoDeudor: op("POST", "/v1/avisos-deudores/{envio_id}/deudores/{deudor_id}/correo", { idempotencia: true }),
+  descargarAcuseDeudor: op("GET", "/v1/avisos-deudores/{envio_id}/deudores/{deudor_id}/acuse", { respuesta: "binaria" }),
+  descargarAcusesDeudores: op("GET", "/v1/avisos-deudores/{envio_id}/acuses", { respuesta: "binaria" }),
+  descargarDeudoresPorNotificar: op("GET", "/v1/avisos-deudores/{envio_id}/faltantes", { respuesta: "binaria" }),
+  obtenerAvisoDeudor: op("GET", "/v1/avisos-deudor/{token}", { publica: true }),
+  confirmarAvisoDeudor: op("POST", "/v1/avisos-deudor/{token}/enterado", { publica: true }),
+  declararPagoPrevio: op("POST", "/v1/avisos-deudor/{token}/ya-pague", { publica: true }),
+  descargarMiAcuse: op("GET", "/v1/avisos-deudor/{token}/acuse", { publica: true, respuesta: "binaria" }),
+  obtenerCuentaCobro: op("GET", "/v1/organizacion/cuenta-cobro"),
+  ponerCuentaCobro: op("PUT", "/v1/organizacion/cuenta-cobro"),
+  detenerCambioCuentaCobro: op("POST", "/v1/organizacion/cuenta-cobro/detencion", { idempotencia: true }),
   obtenerEntrega: op("GET", "/v1/entregas/{token}", { publica: true }),
   rechazarEntrega: op("POST", "/v1/entregas/{token}/rechazo", { publica: true }),
   abrirBoveda: op("POST", "/v1/entregas/{token}/boveda", { publica: true }),
@@ -280,6 +305,31 @@ export class ErrorUso extends Error {
  * @property {Operacion} crearSesionFirmaLote  La liga para firmarlos todos abriendo la e.firma una vez. Exige `idempotencia`.
  * @property {Operacion} retirarLoteEndoso  Cierra sin efectos un lote que no se ha firmado. Exige `idempotencia`.
  * @property {OperacionDescarga} descargarActaLote  El acta firmada, en PDF, con la lista adentro.
+ * @property {Operacion} liberarGarantia  Quien tiene el pagaré en garantía lo suelta (ADR-124). Exige `idempotencia`.
+ * @property {Operacion} crearLoteLiberacion  Libera de 1 a 200 pagarés de un mismo dueño; se firma como un lote. Exige `idempotencia`.
+ * @property {Operacion} cancelarProcuracion  Quita un encargo de cobro. Exige `idempotencia`.
+ * @property {Operacion} pedirLiberacion  El dueño le pide a quien lo tiene en garantía que lo libere. Exige `idempotencia`.
+ * @property {Operacion} listarPeticionesLiberacion  Las de un título, abiertas o no.
+ * @property {Operacion} listarPeticionesLiberacionAbiertas  Las que te han hecho o, con `relacion: "enviadas"`, las que hiciste.
+ * @property {Operacion} recordarPeticionLiberacion  Una vez al día. Exige `idempotencia`.
+ * @property {Operacion} retirarPeticionLiberacion  Exige `idempotencia`.
+ * @property {OperacionDescarga} descargarComprobantePeticion  El comprobante de pago que acompaña la petición, en PDF.
+ * @property {Operacion} revisarAvisoDeudores  Quién debe esos pagarés y a dónde se le escribiría. No manda nada (ADR-125).
+ * @property {Operacion} avisarDeudores  Un correo a cada deudor con a quién pagarle ahora. Exige `idempotencia`.
+ * @property {Operacion} listarAvisosDeudores  Los que mandaste y los que se mandaron a tu favor.
+ * @property {Operacion} obtenerAvisoDeudores  Cómo va cada deudor de un envío.
+ * @property {Operacion} recordarDeudor  Una vez al día. Exige `idempotencia`.
+ * @property {Operacion} cambiarCorreoDeudor  Pone o corrige su correo y le manda el aviso. Exige `idempotencia`.
+ * @property {OperacionDescarga} descargarAcuseDeudor  El acuse de un deudor, en PDF.
+ * @property {OperacionDescarga} descargarAcusesDeudores  Todos los acuses y sus constancias NOM-151, en un .zip.
+ * @property {OperacionDescarga} descargarDeudoresPorNotificar  Los que no han confirmado, para un fedatario.
+ * @property {Operacion} obtenerAvisoDeudor  Con el `token` de la liga: lo que ve el deudor.
+ * @property {Operacion} confirmarAvisoDeudor  Con el `token` de la liga: «Enterado».
+ * @property {Operacion} declararPagoPrevio  Con el `token` de la liga: ya le había pagado a quien los tenía antes.
+ * @property {OperacionDescarga} descargarMiAcuse  Con el `token` de la liga.
+ * @property {Operacion} obtenerCuentaCobro  La cuenta en que quieres que te paguen, y el cambio en espera.
+ * @property {Operacion} ponerCuentaCobro  Sólo una persona que administra; un cambio espera 24 horas.
+ * @property {Operacion} detenerCambioCuentaCobro  Exige `idempotencia`.
  * @property {Operacion} obtenerEntrega  Con el `token` de la liga: lo que ve quien va a recibir.
  * @property {Operacion} rechazarEntrega  Con el `token` de la liga.
  * @property {Operacion} abrirBoveda  Con el `token` de la liga. Empieza el alta, sin costo.
