@@ -21,7 +21,7 @@ El firmante abre la liga de un solo uso (`/firma/{token}`) que entrega `POST /v1
 - Con verificación de identidad pedida, `preparar` y `completar` responden 409 mientras no esté `verificada`. El aviso del proveedor no es fuente de verdad: sólo dispara la consulta del resultado.
 - La preparación queda ligada a la versión del documento. Si cambió antes de completar, la respuesta es 409 y se vuelve a preparar.
 - La liga es de un solo uso. Si dos solicitudes intentan completar a la vez, sólo una se registra.
-- La página prohíbe scripts externos y `eval` (CSP), y carga sus dos scripts con integridad (SRI).
+- La página prohíbe scripts externos y `eval` (CSP), y carga sus scripts con integridad (SRI).
 - La página revisa el .cer en el navegador sólo para avisar (titular, RFC o CURP, vigencia). La comprobación que vale es la del servidor en el paso 4.
 
 ## Continuar en una computadora (ADR-048)
@@ -54,3 +54,14 @@ La liga `/firma-lote/{token}` la entrega `POST /v1/endosos-por-lote/{lote_id}/se
 - El navegador puede mandar varios grupos a la vez. Si uno falla, los demás no se pierden.
 - Todas las piezas las firma el mismo certificado y el mismo día. Si cambia el día, se vuelve a firmar.
 - `GET /firma-lote/{token}/documento/{renglon}` entrega el pagaré que se va a endosar.
+
+## Con una e.firma de prueba, sólo en el sandbox (ADR-126)
+Cambian los pasos 1 y 2, en `/firma/{token}` y en `/firma-lote/{token}`. Lo demás es igual.
+
+| Paso | Dónde | Qué viaja |
+|---|---|---|
+| 1. El firmante toca «Firmar con una e.firma de prueba» y la página crea un par RSA de 2048 bits que no se puede exportar | navegador | nada |
+| 2. `POST /firma/{token}/certificado-prueba` con `{llave_publica (base64, SPKI)}` | navegador → Titula | llave pública |
+| 3. Respuesta: `{certificado (base64, DER)}`, de una hora y a nombre del firmante de esa liga | Titula → navegador | certificado público |
+
+- En producción la ruta responde 404 y la página no trae el botón.
