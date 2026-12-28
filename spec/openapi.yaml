@@ -443,8 +443,9 @@ paths:
                     que ser esa. Sin CURP responde 422. Sin verificación aprobada, la firma se rechaza.
                     Con una plantilla de nivel A1 la verificación siempre se pide, aunque llegue `false`: el firmante
                     elige entre un certificado emitido al momento y su e.firma, y en los dos casos verifica su
-                    identidad. También se pide siempre si la organización verifica a todos (ADR-097). La excepción es una persona moral sin representante en el título, que firma con la
-                    e.firma de la moral.
+                    identidad. No se pide por la plantilla a una empresa que endosa, libera una garantía o quita un encargo de cobro:
+                    sólo puede firmar con su e.firma (ADR-129). También se pide siempre si la organización verifica a todos
+                    (ADR-097), salvo a una empresa que firma sin decir quién la representa.
       responses:
         '201':
           description: Sesión creada.
@@ -5365,9 +5366,9 @@ components:
       description: |
         `no_lo_tienes`: lo puedes ver, pero hoy lo tiene otro. `no_vigente`: borrador, pagado, cancelado o anulado. `por_firmar`: ya
         tiene un endoso con su liga abierta. `sin_espacio`: su hoja de endosos está llena o es de una plantilla sin hoja.
-        `identidad`: su plantilla pide verificar la identidad de quien firma; fírmalo aparte. Al revisar, si lo tiene una empresa,
-        se supone que vas a decir quién firma por ella. Al liberar (ADR-124), `sin_garantia`: no lo tienes en garantía; `aparte`: su
-        garantía se firmó en una constancia aparte, así que se libera solo.
+        `identidad`: lo tiene una persona física y su plantilla pide verificar su identidad; fírmalo aparte. Si lo tiene una empresa,
+        va en el lote (ADR-129). Al liberar (ADR-124), `sin_garantia`: no lo tienes en garantía; `aparte`: su garantía se firmó en una
+        constancia aparte, así que se libera solo.
 
     PagareDeLote:
       type: object

@@ -310,5 +310,11 @@ Cuando un pagaré cambia de dueño, `avisarDeudores` le escribe a cada deudor. L
 ## ADR-126 · Firmar en el sandbox con una e.firma de prueba
 En el sandbox, la página de firma trae un segundo botón, «Firmar con una e.firma de prueba». Con él cualquier firmante ficticio puede firmar, sin archivos ni contraseña: tu navegador crea la llave, que no sale de él, y la autoridad de pruebas de Titula le pone un certificado de una hora a nombre de quien tiene que firmar en esa liga. Sirve para el pagaré, el aval, el endoso, la liberación y los lotes. En producción no existe.
 
+## ADR-127 · El encargo de cobro de un pagaré vencido no dice que es una cesión
+Al endosar en procuración un pagaré que ya venció, el texto que se firma ya no dice que el endoso surte efectos de cesión ordinaria: en procuración no se transmite el pagaré, sólo se encarga su cobro (art. 35 LGTOC). En propiedad y en garantía lo sigue diciendo (art. 37). El evento conserva `posterior_al_vencimiento`, y un endoso en procuración pedido antes del vencimiento se puede firmar después.
+
 ## ADR-128 · Un correo a quien recibe un endoso
 Cuando se registra un endoso a nombre de una organización que tiene bóveda, Titula les escribe a las personas de esa cuenta que pueden endosar: quién lo endosó, en qué clase y cuántos son. Un lote genera un solo correo. No dice quién debe, y no sustituye a tus webhooks ni a `GET /v1/titulos?relacion=recibidos`.
+
+## ADR-129 · Las empresas que endosan ya no verifican su identidad
+Si el pagaré se emitió con una plantilla A1, el deudor y el aval verifican su identidad antes de firmar. A una empresa que lo endosa, libera su garantía o quita un encargo de cobro ya no se le pide: sólo puede firmar con su e.firma. Por eso esos pagarés ya van en `crearLoteEndoso` y `crearLoteLiberacion`. Una persona física sí la verifica, porque puede firmar sin e.firma. Para pedirla de todos modos, manda `verificar_identidad: true` en la liga o enciende la política de la organización.
