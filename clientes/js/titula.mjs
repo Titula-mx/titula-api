@@ -58,6 +58,13 @@ export const OPERACIONES = Object.freeze({
   revocarAccesoRelacion: op("POST", "/v1/accesos-relacion/{acceso_id}/revocacion", { idempotencia: true }),
   obtenerRelacion: op("GET", "/v1/relaciones/{token}", { publica: true }),
   obtenerPruebasRelacion: op("GET", "/v1/relaciones/{token}/pruebas", { publica: true }),
+  revisarLoteEndoso: op("POST", "/v1/endosos-por-lote/revision"),
+  crearLoteEndoso: op("POST", "/v1/endosos-por-lote", { idempotencia: true }),
+  listarLotesEndoso: op("GET", "/v1/endosos-por-lote"),
+  obtenerLoteEndoso: op("GET", "/v1/endosos-por-lote/{lote_id}"),
+  crearSesionFirmaLote: op("POST", "/v1/endosos-por-lote/{lote_id}/sesiones-firma", { idempotencia: true }),
+  retirarLoteEndoso: op("POST", "/v1/endosos-por-lote/{lote_id}/retiro", { idempotencia: true }),
+  descargarActaLote: op("GET", "/v1/endosos-por-lote/{lote_id}/acta", { respuesta: "binaria" }),
   obtenerEntrega: op("GET", "/v1/entregas/{token}", { publica: true }),
   rechazarEntrega: op("POST", "/v1/entregas/{token}/rechazo", { publica: true }),
   abrirBoveda: op("POST", "/v1/entregas/{token}/boveda", { publica: true }),
@@ -266,6 +273,13 @@ export class ErrorUso extends Error {
  * @property {Operacion} revocarAccesoRelacion  Exige `idempotencia`.
  * @property {Operacion} obtenerRelacion  Con el `token` de la liga: lo que ve quien recibió el acceso.
  * @property {Operacion} obtenerPruebasRelacion  Con el `token` de la liga: con qué comprobar cada endoso.
+ * @property {Operacion} revisarLoteEndoso  Cuáles de estos pagarés puedes endosar juntos y por qué no los demás. No crea nada (ADR-123).
+ * @property {Operacion} crearLoteEndoso  Arma un lote de 1 a 200 pagarés para una misma persona. Exige `idempotencia`.
+ * @property {Operacion} listarLotesEndoso  Los lotes que armaste o, con `relacion: "recibidos"`, los que te entregaron.
+ * @property {Operacion} obtenerLoteEndoso  Un lote con cada uno de sus pagarés.
+ * @property {Operacion} crearSesionFirmaLote  La liga para firmarlos todos abriendo la e.firma una vez. Exige `idempotencia`.
+ * @property {Operacion} retirarLoteEndoso  Cierra sin efectos un lote que no se ha firmado. Exige `idempotencia`.
+ * @property {OperacionDescarga} descargarActaLote  El acta firmada, en PDF, con la lista adentro.
  * @property {Operacion} obtenerEntrega  Con el `token` de la liga: lo que ve quien va a recibir.
  * @property {Operacion} rechazarEntrega  Con el `token` de la liga.
  * @property {Operacion} abrirBoveda  Con el `token` de la liga. Empieza el alta, sin costo.

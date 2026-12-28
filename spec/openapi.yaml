@@ -539,7 +539,7 @@ paths:
         - En garantía: el tenedor no cambia; mientras la garantía esté vigente no se admiten más endosos.
         En propiedad y en garantía, el endosatario tiene que tener bóveda en Titula (ADR-121): el endoso y la entrega son un solo acto. Si no la tiene, 409: invítalo con `crearEntrega`. En producción, por ahora, no se exige.
         La cuenta que recibe es siempre la del endosatario (ADR-120): Titula la busca por su RFC, y si mandas `endosatario_cliente_id` tiene que ser suya. Se comprueba al pedir el endoso y otra vez al firmarlo.
-        No se admiten endosos de títulos pagados, cancelados o anulados. El endoso por lote llega en la versión 0.2.
+        No se admiten endosos de títulos pagados, cancelados o anulados. Para endosar muchos a la misma persona en un solo acto, `crearLoteEndoso`.
       security:
         - oauth2: [titulos:endosar]
       parameters:
@@ -584,6 +584,216 @@ paths:
               schema: { $ref: '#/components/schemas/OperacionPendiente' }
         '403': { $ref: '#/components/responses/Prohibido' }
         '409': { $ref: '#/components/responses/Conflicto' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/endosos-por-lote/revision:
+    post:
+      tags: [Circulación]
+      operationId: revisarLoteEndoso
+      summary: Saber qué pagarés se pueden endosar juntos, sin crear nada
+      description: |
+        ADR-123. Dice cuáles pueden ir en un lote y, de los que no, por qué. Trae los totales y lo que costaría según tu plan.
+        No cambia nada: úsalo antes de `crearLoteEndoso`.
+      security:
+        - oauth2: [titulos:endosar]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [folios]
+              properties:
+                folios: { $ref: '#/components/schemas/FoliosLote' }
+      responses:
+        '200':
+          description: Revisión.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RevisionLote' }
+        '422': { $ref: '#/components/responses/NoProcesable' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/endosos-por-lote:
+    post:
+      tags: [Circulación]
+      operationId: crearLoteEndoso
+      summary: Endosar muchos pagarés a una persona en un solo acto
+      description: |
+        ADR-123. Queda por firmar hasta que quien endosa abre la liga de `crearSesionFirmaLote`. Su e.firma se abre una vez y firma
+        cada pagaré, con su endoso completo (art. 29 LGTOC). Se registran todos o ninguno.
+        - Si uno no se puede endosar, 409 con el motivo de cada uno, en `errores`, y no se crea nada.
+        - En propiedad, `sin_responsabilidad` es obligatorio: quien endosa responde por todos salvo que diga lo contrario (art. 34).
+        - Los vencidos sólo entran con `aceptar_vencidos`: su endoso surte efectos de cesión ordinaria (art. 37).
+        - En propiedad y en garantía el endosatario tiene que tener bóveda (ADR-121).
+        Vale siete días. Por ahora sólo existe en el sandbox.
+      security:
+        - oauth2: [titulos:endosar]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [folios, clase, endosatario]
+              properties:
+                folios: { $ref: '#/components/schemas/FoliosLote' }
+                clase:
+                  type: string
+                  enum: [propiedad, procuracion, garantia]
+                endosatario:
+                  $ref: './schemas/titulo-pagare.schema.json#/$defs/persona'
+                endosatario_cliente_id:
+                  type: string
+                  pattern: '^em_[0-9A-HJKMNP-TV-Z]{26}$'
+                  description: Opcional. Como en `endosarTitulo`.
+                sin_responsabilidad:
+                  type: boolean
+                  description: Obligatorio en propiedad; en las otras clases no se manda.
+                aceptar_vencidos: { type: boolean, default: false }
+                lugar: { type: string, minLength: 2, maxLength: 200 }
+                representante:
+                  description: Quién firma por la empresa que endosa, como en `endosarTitulo` (ADR-114).
+                  $ref: './schemas/titulo-pagare.schema.json#/$defs/representante'
+                representacion: { $ref: '#/components/schemas/RepresentacionActo' }
+      responses:
+        '201':
+          description: Lote por firmar.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LoteEndosoDetalle' }
+        '409': { $ref: '#/components/responses/Conflicto' }
+        '422': { $ref: '#/components/responses/NoProcesable' }
+        default: { $ref: '#/components/responses/Error' }
+    get:
+      tags: [Circulación]
+      operationId: listarLotesEndoso
+      summary: Los lotes que endosaste y los que recibiste
+      description: ADR-123. Del más nuevo al más viejo, sin sus renglones. A lo más 100.
+      security:
+        - oauth2: [titulos:leer]
+      parameters:
+        - name: relacion
+          in: query
+          description: '`enviados` son los que armó tu organización; `recibidos`, los que ya llegaron a tu bóveda.'
+          schema: { type: string, enum: [enviados, recibidos], default: enviados }
+        - name: estado
+          in: query
+          schema: { $ref: '#/components/schemas/EstadoLoteEndoso' }
+      responses:
+        '200':
+          description: Lotes.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [datos]
+                properties:
+                  datos:
+                    type: array
+                    items: { $ref: '#/components/schemas/LoteEndoso' }
+        '422': { $ref: '#/components/responses/NoProcesable' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/endosos-por-lote/{lote_id}:
+    parameters:
+      - $ref: '#/components/parameters/LoteEndosoId'
+    get:
+      tags: [Circulación]
+      operationId: obtenerLoteEndoso
+      summary: Un lote y sus pagarés
+      description: ADR-123. Lo ve quien lo armó y, ya registrado, quien lo recibió. Los importes y saldos son los del momento en que se armó.
+      security:
+        - oauth2: [titulos:leer]
+      responses:
+        '200':
+          description: El lote.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LoteEndosoDetalle' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/endosos-por-lote/{lote_id}/sesiones-firma:
+    parameters:
+      - $ref: '#/components/parameters/LoteEndosoId'
+    post:
+      tags: [Circulación]
+      operationId: crearSesionFirmaLote
+      summary: La liga para firmar un lote
+      description: ADR-123. La abre quien endosa y firma todos los pagarés del lote con su e.firma. Es un secreto y sirve una vez.
+      security:
+        - oauth2: [titulos:endosar]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                url_retorno: { type: string, format: uri, description: 'A dónde regresa al terminar; su origen tiene que estar registrado (ADR-021).' }
+      responses:
+        '201':
+          description: Liga.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, url, expira_en]
+                properties:
+                  id: { type: string }
+                  url: { type: string, format: uri }
+                  expira_en: { type: string, format: date-time }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        '409': { $ref: '#/components/responses/Conflicto' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/endosos-por-lote/{lote_id}/retiro:
+    parameters:
+      - $ref: '#/components/parameters/LoteEndosoId'
+    post:
+      tags: [Circulación]
+      operationId: retirarLoteEndoso
+      summary: Retirar un lote que no se ha firmado
+      description: ADR-123. No deja efectos en los pagarés, y quedan libres para otro endoso. Repetirlo no cambia nada.
+      security:
+        - oauth2: [titulos:endosar]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: Retirado.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LoteEndoso' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        '409': { $ref: '#/components/responses/Conflicto' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/endosos-por-lote/{lote_id}/acta:
+    parameters:
+      - $ref: '#/components/parameters/LoteEndosoId'
+    get:
+      tags: [Circulación]
+      operationId: descargarActaLote
+      summary: El acta firmada de un lote
+      description: ADR-123. PDF con la lista de los pagarés, firmado por quien endosó. Enlista los endosos; no los sustituye.
+      security:
+        - oauth2: [titulos:leer]
+      responses:
+        '200':
+          description: PDF.
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
         default: { $ref: '#/components/responses/Error' }
 
   /v1/bovedas/busqueda:
@@ -3971,6 +4181,11 @@ components:
       in: query
       description: 'Como estaba al terminar ese día en la Ciudad de México. Por omisión, hoy. No puede ser después de hoy.'
       schema: { type: string, format: date }
+    LoteEndosoId:
+      name: lote_id
+      in: path
+      required: true
+      schema: { type: string, pattern: '^le_[0-9A-HJKMNP-TV-Z]{26}$' }
     TokenRelacion:
       name: token
       in: path
@@ -4299,6 +4514,135 @@ components:
               oneOf:
                 - { type: 'null' }
                 - { $ref: '#/components/schemas/PersonaBreve' }
+
+    FoliosLote:
+      type: array
+      minItems: 1
+      maxItems: 200
+      uniqueItems: true
+      items: { type: string, pattern: '^TT-[0-9A-HJKMNP-TV-Z]{26}$' }
+
+    EstadoLoteEndoso:
+      type: string
+      enum: [por_firmar, registrado, retirado, vencido]
+      description: '`vencido`: pasaron sus siete días sin firmarse. Ninguno de los que no son `registrado` tuvo efectos.'
+
+    MotivoFueraDeLote:
+      type: string
+      enum: [no_encontrado, no_lo_tienes, no_vigente, en_garantia, cancelacion, sustitucion, por_firmar, en_otro_lote, sin_espacio, identidad]
+      description: |
+        `no_lo_tienes`: lo puedes ver, pero hoy lo tiene otro. `no_vigente`: borrador, pagado, cancelado o anulado. `por_firmar`: ya
+        tiene un endoso con su liga abierta. `sin_espacio`: su hoja de endosos está llena o es de una plantilla sin hoja.
+        `identidad`: pide verificar la identidad de quien firma; endósalo aparte.
+
+    PagareDeLote:
+      type: object
+      required: [folio, deudores, importe, saldo, vencimiento, hash_titulo, posterior_al_vencimiento]
+      properties:
+        folio: { type: string }
+        renglon: { type: integer, minimum: 1 }
+        operacion_id: { type: string }
+        referencia_externa: { type: [string, 'null'], description: 'La de tu sistema. Sólo la ve quien emitió el pagaré.' }
+        deudores:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [tipo, nombre, rfc]
+            properties:
+              tipo: { type: string, enum: [fisica, moral] }
+              nombre: { type: string }
+              rfc: { type: [string, 'null'] }
+        importe: { $ref: './schemas/titulo-pagare.schema.json#/$defs/dinero' }
+        saldo:
+          description: El del momento de la revisión o de armar el lote.
+          allOf: [{ $ref: './schemas/titulo-pagare.schema.json#/$defs/dinero' }]
+        vencimiento: { type: object }
+        hash_titulo: { $ref: './schemas/titulo-pagare.schema.json#/$defs/hash' }
+        posterior_al_vencimiento: { type: boolean, description: 'Ya venció: su endoso surte efectos de cesión ordinaria (art. 37 LGTOC).' }
+        espacios_libres: { type: integer, minimum: 1, description: 'Lugares que le quedan en su hoja de endosos y avales, contando el de este endoso.' }
+
+    TotalesLote:
+      type: object
+      required: [titulos, saldos, deudores, vencimiento]
+      properties:
+        titulos: { type: integer }
+        saldos:
+          type: array
+          description: Por moneda; nunca se suman monedas distintas.
+          items: { $ref: './schemas/titulo-pagare.schema.json#/$defs/dinero' }
+        deudores: { type: integer }
+        vencimiento:
+          description: Del primero al último de los que vencen a día fijo. Null si ninguno.
+          oneOf:
+            - { type: 'null' }
+            - type: object
+              required: [primero, ultimo]
+              properties:
+                primero: { type: string, format: date }
+                ultimo: { type: string, format: date }
+
+    RevisionLote:
+      type: object
+      required: [pueden, no_pueden, totales, costo]
+      properties:
+        pueden:
+          type: array
+          items: { $ref: '#/components/schemas/PagareDeLote' }
+        no_pueden:
+          type: array
+          items:
+            type: object
+            required: [folio, motivo, detalle]
+            properties:
+              folio: { type: string }
+              motivo: { $ref: '#/components/schemas/MotivoFueraDeLote' }
+              detalle: { type: string }
+        totales: { $ref: '#/components/schemas/TotalesLote' }
+        costo:
+          description: Lo que cuestan los que pueden, según tu plan, en pesos. Null si tu organización no tiene plan.
+          oneOf:
+            - { type: 'null' }
+            - type: object
+              required: [unitario, subtotal, iva, total]
+              properties:
+                unitario: { type: string }
+                subtotal: { type: string }
+                iva: { type: string }
+                total: { type: string }
+
+    LoteEndoso:
+      type: object
+      required: [id, numero, estado, relacion, clase, endosante, endosatario, sin_responsabilidad, lugar, creado_en, vence, cerrado_en,
+                 totales, firmados, hash_lista]
+      properties:
+        id: { type: string, pattern: '^le_[0-9A-HJKMNP-TV-Z]{26}$' }
+        numero: { type: string, description: 'El que se imprime en cada endoso y en el acta.' }
+        estado: { $ref: '#/components/schemas/EstadoLoteEndoso' }
+        relacion: { type: string, enum: [enviados, recibidos] }
+        clase: { type: string, enum: [propiedad, garantia, procuracion] }
+        endosante: { $ref: '#/components/schemas/PersonaBreve' }
+        endosatario: { $ref: '#/components/schemas/PersonaBreve' }
+        sin_responsabilidad: { type: boolean }
+        lugar: { type: [string, 'null'] }
+        creado_en: { type: string, format: date-time }
+        vence: { type: string, format: date-time }
+        cerrado_en: { type: [string, 'null'], format: date-time, description: Cuándo se registró o se retiró. }
+        totales: { $ref: '#/components/schemas/TotalesLote' }
+        firmados: { type: integer, description: 'Pagarés ya firmados. Mientras no estén todos, ninguno se ha endosado.' }
+        hash_lista:
+          description: Huella JCS de la lista que va dentro del acta (`titula.lote-endoso/0.1`). Está en el evento de cada endoso.
+          allOf: [{ $ref: './schemas/titulo-pagare.schema.json#/$defs/hash' }]
+
+    LoteEndosoDetalle:
+      allOf:
+        - $ref: '#/components/schemas/LoteEndoso'
+        - type: object
+          required: [pagares]
+          properties:
+            pagares:
+              type: array
+              items: { $ref: '#/components/schemas/PagareDeLote' }
 
     PapelAccesoRelacion:
       type: string
