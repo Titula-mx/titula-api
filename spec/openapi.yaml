@@ -604,13 +604,17 @@ paths:
             schema:
               type: object
               additionalProperties: false
-              required: [folios]
               properties:
-                folios: { $ref: '#/components/schemas/FoliosLote' }
+                folios:
+                  description: Obligatorio, salvo que mandes `de`. Ahí, si no va, son todos los que hoy cobra esa persona por encargo tuyo.
+                  allOf: [{ $ref: '#/components/schemas/FoliosLote' }]
                 clase:
                   type: string
-                  enum: [propiedad, procuracion, garantia, liberacion]
-                  description: 'Con `liberacion`, dice cuáles puedes liberar juntos de su garantía (ADR-124). Las demás dan lo mismo.'
+                  enum: [propiedad, procuracion, garantia, liberacion, cancelacion]
+                  description: |
+                    Con `liberacion`, dice cuáles puedes liberar juntos de su garantía (ADR-124). Con `procuracion` y `de`, a cuáles les puedes cambiar
+                    quién los cobra, y con `cancelacion` y `de`, a cuáles se los puedes quitar sin dárselos a nadie (ADR-141). Las demás dan lo mismo.
+                de: { $ref: '#/components/schemas/QuienCobraHoy' }
       responses:
         '200':
           description: Revisión.
@@ -853,6 +857,25 @@ paths:
       operationId: descargarContratoLote
       summary: El contrato de administración que acompaña un lote
       description: ADR-136. Lo ven quien entregó y, ya registrado el lote, quien recibió.
+      security:
+        - oauth2: [titulos:leer]
+      responses:
+        '200':
+          description: PDF.
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/endosos-por-lote/{lote_id}/instruccion:
+    parameters:
+      - $ref: '#/components/parameters/LoteEndosoId'
+    get:
+      tags: [Circulación]
+      operationId: descargarInstruccionLote
+      summary: La instrucción que anexaste al cambiar quién cobra
+      description: ADR-141. Sólo la ve quien la anexó. Titula no la revisa.
       security:
         - oauth2: [titulos:leer]
       responses:
@@ -1155,6 +1178,468 @@ paths:
               schema: { $ref: '#/components/schemas/LoteEndosoDetalle' }
         '409': { $ref: '#/components/responses/Conflicto' }
         '422': { $ref: '#/components/responses/NoProcesable' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/encargos-por-lote:
+    post:
+      tags: [Circulación]
+      operationId: cambiarQuienCobra
+      summary: Cambiar quién cobra tus pagarés, con una sola firma
+      description: |
+        ADR-141, arts. 35 y 41 LGTOC. El encargo de cobro lo das tú, se lo quitas a quien quieras y se lo das a quien quieras. Con una firma termina el de `de` y
+        empieza el de `a`: el endoso nuevo dice cuál cancela y va una raya sobre el anterior. Con `a: null` sólo se lo quitas, y los cobras tú. Quien los
+        cobraba no tiene que aceptarlo, y ya no puede ver, exhibir ni cobrar esos pagarés desde que se registra. Lo que ya cobró no cambia.
+        Queda por firmar y sigue como un lote de endosos: `crearSesionFirmaLote`, `obtenerLoteEndoso`, `retirarLoteEndoso` y `descargarActaLote`. Se
+        cambian todos o ninguno. Revísalos antes con `revisarLoteEndoso` y `de`. Por ahora sólo existe en el sandbox.
+      security:
+        - oauth2: [titulos:endosar]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [de, a]
+              properties:
+                de: { $ref: '#/components/schemas/QuienCobraHoy' }
+                a:
+                  description: Quién los va a cobrar. Null si ya no los cobra nadie por ti.
+                  oneOf: [{ $ref: './schemas/titulo-pagare.schema.json#/$defs/persona' }, { type: 'null' }]
+                a_cliente_id: { type: string, description: 'Como `endosatario_cliente_id` en `endosarTitulo`: sólo si esa empresa tiene más de una cuenta.' }
+                folios:
+                  description: Cuáles. Si no va, todos los que hoy cobra `de` por encargo tuyo, hasta 200; si son más, primero los que vencen antes.
+                  allOf: [{ $ref: '#/components/schemas/FoliosLote' }]
+                motivo:
+                  type: string
+                  maxLength: 500
+                  description: Opcional y sólo para ti. Titula no lo pide, no lo revisa y no se lo enseña a nadie más.
+                instruccion:
+                  description: Opcional y sólo para ti. El documento con que te lo instruyeron, subido con `subirDocumento` y tipo `instruccion_cobranza`.
+                  $ref: '#/components/schemas/ReferenciaDocumento'
+                revocar_consultas:
+                  type: boolean
+                  default: false
+                  description: Apaga también los códigos que `de` le dio a un juzgado.
+                avisar_deudores:
+                  type: boolean
+                  default: true
+                  description: 'Al firmarse, un correo a cada deudor: quién lo atiende y que la cuenta en la que paga no cambia. Sólo si ya pusiste tu cuenta de cobro.'
+                lugar: { type: string, maxLength: 200 }
+                representante:
+                  description: Quién firma por tu empresa, como en `endosarTitulo` (ADR-114).
+                  $ref: './schemas/titulo-pagare.schema.json#/$defs/representante'
+                representacion: { $ref: '#/components/schemas/RepresentacionActo' }
+      responses:
+        '201':
+          description: Lote por firmar.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LoteEndosoDetalle' }
+        '409': { $ref: '#/components/responses/Conflicto' }
+        '422': { $ref: '#/components/responses/NoProcesable' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/carteras-encargadas:
+    get:
+      tags: [Circulación]
+      operationId: listarCarterasEncargadas
+      summary: Las carteras que cobra alguien más, y cómo van
+      description: |
+        ADR-142. Una cartera encargada son los pagarés que un dueño le encargó cobrar a una misma persona, con endosos en procuración. No se da de alta. Trae
+        las tuyas (`dueno`), las que cobras por encargo (`administrador`), las que te pidieron revisar (`revisor`) y donde aceptaste ser suplente (`suplente`).
+        Una que ya no cobra nadie se sigue viendo 90 días, o hasta que llegue todo lo cobrado. Por ahora sólo existe en el sandbox.
+      security:
+        - oauth2: [titulos:leer]
+      parameters:
+        - name: papel
+          in: query
+          schema: { $ref: '#/components/schemas/PapelEnCartera' }
+      responses:
+        '200':
+          description: Carteras.
+          content:
+            application/json:
+              schema: { type: object, required: [datos], properties: { datos: { type: array, items: { $ref: '#/components/schemas/CarteraEncargada' } } } }
+        '422': { $ref: '#/components/responses/NoProcesable' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/carteras-encargadas/{cartera_id}:
+    parameters:
+      - $ref: '#/components/parameters/CarteraEncargadaId'
+    get:
+      tags: [Circulación]
+      operationId: obtenerCarteraEncargada
+      summary: Cómo va una cartera que cobra alguien más
+      description: |
+        ADR-142. Lo que ves depende de tu papel. Quien la cobra no ve los límites, porque son un apunte del dueño: a él lo obliga su contrato.
+      security:
+        - oauth2: [titulos:leer]
+      responses:
+        '200':
+          description: Cartera.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CarteraEncargada' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/carteras-encargadas/{cartera_id}/limites:
+    parameters:
+      - $ref: '#/components/parameters/CarteraEncargadaId'
+    put:
+      tags: [Circulación]
+      operationId: ponerLimitesCartera
+      summary: Decir desde cuándo quieres que te avisemos
+      description: |
+        ADR-142. Sólo el dueño. Se mandan los tres; null es sin límite. Si uno se pasa, a quienes endosan en tu organización les llega un correo, uno por cada vez que
+        se pasa. Titula no hace nada más: no le quita el cobro a nadie. Se revisan una vez al día.
+      security:
+        - oauth2: [titulos:endosar]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LimitesCartera'
+      responses:
+        '200':
+          description: La cartera, con sus límites.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CarteraEncargada' }
+        '403': { $ref: '#/components/responses/Prohibido' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        '422': { $ref: '#/components/responses/NoProcesable' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/carteras-encargadas/{cartera_id}/cobranza:
+    parameters:
+      - $ref: '#/components/parameters/CarteraEncargadaId'
+    get:
+      tags: [Circulación]
+      operationId: obtenerCobranza
+      summary: Lo cobrado en un mes contra lo que llegó al dueño
+      description: |
+        ADR-142. Un renglón por cada pago que anotó quien cobra, con la fecha en que pagó el deudor. `cuadra` si el SPEI del deudor entró directo a la cuenta del dueño, si quien
+        cobra declaró con qué SPEI lo pasó (`declararDeposito`) o si el dueño dijo que le llegó. Primero van los que faltan, también los de meses anteriores. A quien revisa, las
+        personas físicas le salen sin nombre, salvo que el dueño haya dicho lo contrario.
+      security:
+        - oauth2: [titulos:leer]
+      parameters:
+        - name: mes
+          in: query
+          description: AAAA-MM. Si no va, el mes en curso.
+          schema: { type: string, pattern: '^20[0-9]{2}-(0[1-9]|1[0-2])$' }
+      responses:
+        '200':
+          description: Cobranza del mes.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CobranzaDelMes' }
+        '403': { $ref: '#/components/responses/Prohibido' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        '422': { $ref: '#/components/responses/NoProcesable' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/carteras-encargadas/{cartera_id}/depositos:
+    parameters:
+      - $ref: '#/components/parameters/CarteraEncargadaId'
+    post:
+      tags: [Circulación]
+      operationId: declararDeposito
+      summary: Decir con qué SPEI pasaste lo que cobraste
+      description: |
+        ADR-142. Quien cobra elige uno o varios pagos de `obtenerCobranza` y dice el SPEI con que los pasó. Titula lo busca en la cuenta de cobro del dueño, por la suma exacta: si
+        no está, 422 y no se guarda nada. Un SPEI cubre pagos una sola vez. El dueño puede llamarla sin `spei` para decir que ya le llegaron. No cambia el pagaré ni su
+        saldo: el pago ya estaba registrado.
+      security:
+        - oauth2: [titulos:pagos]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [pagos]
+              properties:
+                pagos:
+                  type: array
+                  minItems: 1
+                  maxItems: 200
+                  uniqueItems: true
+                  items: { type: string, pattern: '^ev_[0-9A-HJKMNP-TV-Z]{26}$' }
+                spei:
+                  description: Obligatorio si lo dice quien cobra.
+                  allOf: [{ $ref: '#/components/schemas/PasePago' }]
+      responses:
+        '201':
+          description: Depósito declarado.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DepositoDeCobranza' }
+        '403': { $ref: '#/components/responses/Prohibido' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        '409': { $ref: '#/components/responses/Conflicto' }
+        '422': { $ref: '#/components/responses/NoProcesable' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/carteras-encargadas/{cartera_id}/reportes:
+    parameters:
+      - $ref: '#/components/parameters/CarteraEncargadaId'
+    get:
+      tags: [Circulación]
+      operationId: listarReportesCartera
+      summary: Los reportes entregados de una cartera
+      description: |
+        ADR-142. El dueño ve todos; quien revisa, los de quien cobra y los suyos; quien cobra, los suyos.
+      security:
+        - oauth2: [titulos:leer]
+      responses:
+        '200':
+          description: Del más reciente al más viejo.
+          content:
+            application/json:
+              schema: { type: object, required: [datos], properties: { datos: { type: array, items: { $ref: '#/components/schemas/ReporteDeCartera' } } } }
+        '403': { $ref: '#/components/responses/Prohibido' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        default: { $ref: '#/components/responses/Error' }
+    post:
+      tags: [Circulación]
+      operationId: entregarReporteCartera
+      summary: Entregarle al dueño el reporte del mes
+      description: |
+        ADR-142. Lo entregan quien cobra y quien revisa. Titula lo arma con lo que hay en el registro a ese día: lo cobrado, lo que llegó, lo que falta y el atraso; tú sólo agregas una nota.
+        Queda en PDF con sus datos adjuntos y constancia NOM-151. No se firma con e.firma: consta quién lo entregó y cuándo. No se corrige; se entrega otro.
+      security:
+        - oauth2: [titulos:pagos]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                mes: { type: string, pattern: '^20[0-9]{2}-(0[1-9]|1[0-2])$', description: 'Si no va, el mes en curso, hasta hoy.' }
+                nota: { type: string, minLength: 1, maxLength: 2000 }
+      responses:
+        '201':
+          description: Reporte entregado.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReporteDeCartera' }
+        '403': { $ref: '#/components/responses/Prohibido' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        '422': { $ref: '#/components/responses/NoProcesable' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/carteras-encargadas/{cartera_id}/reportes/{reporte_id}:
+    parameters:
+      - $ref: '#/components/parameters/CarteraEncargadaId'
+      - name: reporte_id
+        in: path
+        required: true
+        schema: { type: string, pattern: '^rc_[0-9A-HJKMNP-TV-Z]{26}$' }
+    get:
+      tags: [Circulación]
+      operationId: descargarReporteCartera
+      summary: Un reporte, en PDF
+      description: |
+        ADR-142.
+      security:
+        - oauth2: [titulos:leer]
+      responses:
+        '200':
+          description: PDF.
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
+        '403': { $ref: '#/components/responses/Prohibido' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/carteras-encargadas/{cartera_id}/mensajes:
+    parameters:
+      - $ref: '#/components/parameters/CarteraEncargadaId'
+    get:
+      tags: [Circulación]
+      operationId: listarMensajesCartera
+      summary: Los mensajes de una cartera
+      description: |
+        ADR-142. Los que mandaste y los que te mandaron.
+      security:
+        - oauth2: [titulos:leer]
+      responses:
+        '200':
+          description: Del más reciente al más viejo.
+          content:
+            application/json:
+              schema: { type: object, required: [datos], properties: { datos: { type: array, items: { $ref: '#/components/schemas/MensajeDeCartera' } } } }
+        '403': { $ref: '#/components/responses/Prohibido' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        default: { $ref: '#/components/responses/Error' }
+    post:
+      tags: [Circulación]
+      operationId: escribirEnCartera
+      summary: Preguntarle a quien cobra, o avisarle al dueño
+      description: |
+        ADR-142. Entre el dueño, quien cobra y quien revisa. A quien lo recibe le llega un correo que dice que hay un mensaje, sin el texto.
+      security:
+        - oauth2: [titulos:pagos]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [para, texto]
+              properties:
+                para: { type: string, enum: [dueno, administrador, revisor] }
+                texto: { type: string, minLength: 1, maxLength: 2000 }
+      responses:
+        '201':
+          description: Mensaje.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MensajeDeCartera' }
+        '403': { $ref: '#/components/responses/Prohibido' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        '409': { $ref: '#/components/responses/Conflicto' }
+        '422': { $ref: '#/components/responses/NoProcesable' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/carteras-encargadas/{cartera_id}/designaciones:
+    parameters:
+      - $ref: '#/components/parameters/CarteraEncargadaId'
+    post:
+      tags: [Circulación]
+      operationId: designarEnCartera
+      summary: Proponer a un suplente, o a quien revise
+      description: |
+        ADR-142. Sólo el dueño. No empieza hasta que la otra empresa acepta con `responderDesignacion`; tiene que tener cuenta en Titula. Un `suplente` sólo sabe cuántos pagarés
+        son y cuánto suman; para darle el cobro, `cambiarQuienCobra`. Un `revisor` ve la cobranza y los reportes, y no puede cobrar, anotar pagos ni mover pagarés. Un suplente y hasta cinco
+        revisores. Si cambias a quien cobra, siguen los mismos.
+      security:
+        - oauth2: [titulos:endosar]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [papel, persona]
+              properties:
+                papel: { type: string, enum: [suplente, revisor] }
+                persona: { $ref: './schemas/titulo-pagare.schema.json#/$defs/persona' }
+                cliente_id: { type: string, description: Sólo si esa empresa tiene más de una cuenta. }
+                ver_personas_fisicas:
+                  type: boolean
+                  default: false
+                  description: Sólo para quien revisa. Si no lo dices, las personas físicas le salen sin nombre. Si lo dices, respondes por esa entrega de datos.
+      responses:
+        '201':
+          description: Propuesta.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DesignacionEnCartera' }
+        '403': { $ref: '#/components/responses/Prohibido' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        '409': { $ref: '#/components/responses/Conflicto' }
+        '422': { $ref: '#/components/responses/NoProcesable' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/designaciones:
+    get:
+      tags: [Circulación]
+      operationId: listarDesignaciones
+      summary: Lo que te propusieron y lo que ya aceptaste
+      description: |
+        ADR-142. De otras empresas, para sus carteras.
+      security:
+        - oauth2: [titulos:leer]
+      responses:
+        '200':
+          description: De la más reciente a la más vieja.
+          content:
+            application/json:
+              schema: { type: object, required: [datos], properties: { datos: { type: array, items: { $ref: '#/components/schemas/PropuestaDeCartera' } } } }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/designaciones/{designacion_id}/respuesta:
+    parameters:
+      - name: designacion_id
+        in: path
+        required: true
+        schema: { type: string, pattern: '^dg_[0-9A-HJKMNP-TV-Z]{26}$' }
+    post:
+      tags: [Circulación]
+      operationId: responderDesignacion
+      summary: Aceptar ser suplente, o revisar
+      description: |
+        ADR-142. Al dueño le llega un correo con tu respuesta.
+      security:
+        - oauth2: [titulos:endosar]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [acepta]
+              properties:
+                acepta: { type: boolean }
+      responses:
+        '200':
+          description: La propuesta, contestada.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PropuestaDeCartera' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        '409': { $ref: '#/components/responses/Conflicto' }
+        '422': { $ref: '#/components/responses/NoProcesable' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/designaciones/{designacion_id}/retiro:
+    parameters:
+      - name: designacion_id
+        in: path
+        required: true
+        schema: { type: string, pattern: '^dg_[0-9A-HJKMNP-TV-Z]{26}$' }
+    post:
+      tags: [Circulación]
+      operationId: retirarDesignacion
+      summary: Quitar a un suplente o a quien revisa
+      description: |
+        ADR-142. La quita el dueño, cuando quiera, o la deja quien la aceptó. Lo que ya entregó se queda.
+      security:
+        - oauth2: [titulos:endosar]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: La designación, retirada.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DesignacionEnCartera' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        '409': { $ref: '#/components/responses/Conflicto' }
         default: { $ref: '#/components/responses/Error' }
 
   /v1/bovedas/busqueda:
@@ -5187,6 +5672,12 @@ components:
       in: query
       description: 'Como estaba al terminar ese día en la Ciudad de México. Por omisión, hoy. No puede ser después de hoy.'
       schema: { type: string, format: date }
+    CarteraEncargadaId:
+      name: cartera_id
+      in: path
+      required: true
+      description: El `id` de `listarCarterasEncargadas`. Es el mismo para todos los que tienen un papel en ella y no dice quiénes son.
+      schema: { type: string, pattern: '^ce_[0-9A-HJKMNP-TV-Z]{26}$' }
     LoteEndosoId:
       name: lote_id
       in: path
@@ -5544,6 +6035,230 @@ components:
       uniqueItems: true
       items: { type: string, pattern: '^TT-[0-9A-HJKMNP-TV-Z]{26}$' }
 
+    PapelEnCartera:
+      type: string
+      enum: [dueno, administrador, revisor, suplente]
+    SaldosPorMoneda:
+      type: array
+      description: Uno por moneda; nunca se suman distintas.
+      items: { $ref: './schemas/titulo-pagare.schema.json#/$defs/dinero' }
+    PagosContados:
+      type: object
+      required: [pagos, importes]
+      properties:
+        pagos: { type: integer, minimum: 0 }
+        importes: { $ref: '#/components/schemas/SaldosPorMoneda' }
+    LimitesCartera:
+      type: object
+      additionalProperties: false
+      required: [atraso, entrega, reporte]
+      properties:
+        atraso:
+          oneOf:
+            - { type: 'null' }
+            - type: object
+              additionalProperties: false
+              required: [dias, porcentaje]
+              properties:
+                dias: { type: integer, minimum: 1, maximum: 365, description: Desde cuántos días después del vencimiento cuenta como atrasado. }
+                porcentaje: { type: string, pattern: '^[0-9]{1,3}(\.[0-9]{1,2})?$', description: 'Del saldo por cobrar, de 0 a 100.' }
+                avisar: { type: boolean, default: true }
+        entrega:
+          oneOf:
+            - { type: 'null' }
+            - type: object
+              additionalProperties: false
+              required: [dias_habiles]
+              properties:
+                dias_habiles: { type: integer, minimum: 0, maximum: 30, description: 'Para pasarte lo que cobró. Días hábiles bancarios, según la CNBV.' }
+                avisar: { type: boolean, default: true }
+        reporte:
+          oneOf:
+            - { type: 'null' }
+            - type: object
+              additionalProperties: false
+              required: [dia]
+              properties:
+                dia: { type: integer, minimum: 1, maximum: 28, description: El día del mes en que esperas el del mes anterior. }
+                avisar: { type: boolean, default: true }
+    DesignacionEnCartera:
+      type: object
+      required: [id, papel, persona, estado, creada_en, aceptada_en]
+      properties:
+        id: { type: string, pattern: '^dg_[0-9A-HJKMNP-TV-Z]{26}$' }
+        papel: { type: string, enum: [suplente, revisor] }
+        persona: { $ref: '#/components/schemas/PersonaBreve' }
+        estado: { type: string, enum: [propuesta, aceptada, rechazada, retirada] }
+        creada_en: { type: string, format: date-time }
+        aceptada_en: { type: [string, 'null'], format: date-time }
+    PropuestaDeCartera:
+      allOf:
+        - $ref: '#/components/schemas/DesignacionEnCartera'
+        - type: object
+          required: [cartera_id, dueno, administrador, titulos, por_cobrar]
+          properties:
+            cartera_id: { type: string }
+            dueno: { $ref: '#/components/schemas/PersonaBreve' }
+            administrador: { $ref: '#/components/schemas/PersonaBreve' }
+            titulos: { type: integer, minimum: 0 }
+            por_cobrar: { $ref: '#/components/schemas/SaldosPorMoneda' }
+    CarteraEncargada:
+      type: object
+      required: [id, tu_papel, dueno, administrador, de, vigente, desde, titulos, por_cobrar, cobrado, medidas, limites, pasados, suplente, revisores]
+      properties:
+        id: { type: string, pattern: '^ce_[0-9A-HJKMNP-TV-Z]{26}$' }
+        tu_papel: { $ref: '#/components/schemas/PapelEnCartera' }
+        dueno: { $ref: '#/components/schemas/PersonaBreve' }
+        administrador: { $ref: '#/components/schemas/PersonaBreve' }
+        de: { $ref: '#/components/schemas/QuienCobraHoy' }
+        vigente: { type: boolean, description: Si hoy cobra al menos un pagaré. }
+        desde: { type: string, format: date, description: El encargo más viejo de los que siguen. }
+        titulos: { type: integer, minimum: 0 }
+        por_cobrar: { $ref: '#/components/schemas/SaldosPorMoneda' }
+        cobrado:
+          description: Lo que anotó quien cobra en el mes en curso. Null para el suplente.
+          oneOf:
+            - { type: 'null' }
+            - allOf:
+                - $ref: '#/components/schemas/PagosContados'
+                - { type: object, required: [mes], properties: { mes: { type: string } } }
+        medidas:
+          description: Cómo va hoy. Null para el suplente.
+          oneOf:
+            - { type: 'null' }
+            - type: object
+              required: [atraso, entrega, reporte]
+              properties:
+                atraso:
+                  type: object
+                  required: [dias, por_moneda]
+                  properties:
+                    dias: { type: integer, description: 'Los del límite del dueño; si no puso, 90.' }
+                    por_moneda:
+                      type: array
+                      items:
+                        type: object
+                        required: [moneda, titulos, saldo, porcentaje]
+                        properties:
+                          moneda: { type: string }
+                          titulos: { type: integer, minimum: 0 }
+                          saldo: { type: string }
+                          porcentaje: { type: string, description: Del saldo por cobrar en esa moneda. }
+                entrega:
+                  type: object
+                  required: [dias_habiles, por_depositar]
+                  properties:
+                    dias_habiles:
+                      type: [integer, 'null']
+                      description: Desde el pago más viejo que no ha llegado. Si ya llegó todo, lo más que tardó uno en los últimos 30 días; null si no hay.
+                    por_depositar: { $ref: '#/components/schemas/PagosContados' }
+                reporte:
+                  type: object
+                  required: [mes, entregado_en]
+                  properties:
+                    mes: { type: [string, 'null'], description: El último mes que ya terminó. Null si entonces todavía no cobraba. }
+                    entregado_en: { type: [string, 'null'], format: date-time }
+        limites:
+          description: Sólo los ven el dueño y quien revisa. Null si no hay.
+          oneOf: [{ type: 'null' }, { $ref: '#/components/schemas/LimitesCartera' }]
+        pasados:
+          type: array
+          description: Las medidas que hoy pasan de su límite.
+          items: { type: string, enum: [atraso, entrega, reporte] }
+        suplente:
+          description: Sólo lo ve el dueño.
+          oneOf: [{ type: 'null' }, { $ref: '#/components/schemas/DesignacionEnCartera' }]
+        revisores: { type: array, items: { $ref: '#/components/schemas/DesignacionEnCartera' } }
+    PagoCobrado:
+      type: object
+      required: [id, folio, deudores, anotado_en, fecha_valor, cobrado, estado, llego, dias_habiles]
+      properties:
+        id: { type: string, description: El de su evento `pago.registrado`. Es el que se manda en `declararDeposito`. }
+        folio: { type: string }
+        deudores:
+          type: array
+          items:
+            type: object
+            required: [tipo, nombre, rfc]
+            properties:
+              tipo: { type: string, enum: [fisica, moral] }
+              nombre: { type: string }
+              rfc: { type: [string, 'null'] }
+        anotado_en: { type: string, format: date-time }
+        fecha_valor: { type: string, format: date, description: Cuándo pagó el deudor. }
+        cobrado: { $ref: './schemas/titulo-pagare.schema.json#/$defs/dinero' }
+        estado: { type: string, enum: [cuadra, falta] }
+        llego:
+          oneOf:
+            - { type: 'null' }
+            - type: object
+              required: [fecha, como, deposito_id]
+              properties:
+                fecha: { type: string, format: date }
+                como:
+                  type: string
+                  enum: [directo, spei, dueno]
+                  description: '`directo`: el SPEI del deudor entró a la cuenta del dueño. `spei`: lo pasó quien cobra. `dueno`: lo dijo el dueño.'
+                deposito_id: { type: [string, 'null'] }
+        dias_habiles: { type: integer, minimum: 0, description: 'Entre que pagó el deudor y que llegó o, si no ha llegado, hasta hoy.' }
+    CobranzaDelMes:
+      type: object
+      required: [cartera_id, tu_papel, dueno, administrador, mes, corte, cobrado, llego, falta, falta_de_antes, dias_habiles, limite_dias_habiles, pagos]
+      properties:
+        cartera_id: { type: string }
+        tu_papel: { $ref: '#/components/schemas/PapelEnCartera' }
+        dueno: { $ref: '#/components/schemas/PersonaBreve' }
+        administrador: { $ref: '#/components/schemas/PersonaBreve' }
+        mes: { type: string }
+        corte: { type: string, format: date }
+        cobrado: { $ref: '#/components/schemas/PagosContados' }
+        llego: { $ref: '#/components/schemas/PagosContados' }
+        falta: { $ref: '#/components/schemas/PagosContados' }
+        falta_de_antes: { allOf: [{ $ref: '#/components/schemas/PagosContados' }], description: De meses anteriores. También van en `pagos`. }
+        dias_habiles: { type: [integer, 'null'], description: Desde el más viejo de los que faltan. }
+        limite_dias_habiles: { type: [integer, 'null'], description: El del dueño. Quien cobra no lo ve. }
+        pagos: { type: array, items: { $ref: '#/components/schemas/PagoCobrado' } }
+    DepositoDeCobranza:
+      type: object
+      required: [id, importe, fecha, como, cuenta, pagos]
+      properties:
+        id: { type: string, pattern: '^dp_[0-9A-HJKMNP-TV-Z]{26}$' }
+        importe: { $ref: './schemas/titulo-pagare.schema.json#/$defs/dinero' }
+        fecha: { type: string, format: date }
+        como: { type: string, enum: [spei, dueno] }
+        cuenta: { oneOf: [{ $ref: '#/components/schemas/CuentaCorta' }, { type: 'null' }] }
+        pagos: { type: array, items: { type: string } }
+    ReporteDeCartera:
+      type: object
+      required: [id, de, es_tuyo, mes, entregado_en, hash]
+      properties:
+        id: { type: string, pattern: '^rc_[0-9A-HJKMNP-TV-Z]{26}$' }
+        de: { type: string, enum: [administrador, revisor] }
+        es_tuyo: { type: boolean }
+        mes: { type: string }
+        entregado_en: { type: string, format: date-time }
+        hash: { $ref: './schemas/titulo-pagare.schema.json#/$defs/hash' }
+    MensajeDeCartera:
+      type: object
+      required: [id, de, para, texto, creado_en]
+      properties:
+        id: { type: string, pattern: '^mc_[0-9A-HJKMNP-TV-Z]{26}$' }
+        de:
+          type: object
+          required: [papel, nombre]
+          properties:
+            papel: { $ref: '#/components/schemas/PapelEnCartera' }
+            nombre: { type: string }
+        para: { type: string, enum: [dueno, administrador, revisor] }
+        texto: { type: string }
+        creado_en: { type: string, format: date-time }
+
+    QuienCobraHoy:
+      type: string
+      minLength: 1
+      maxLength: 300
+      description: El RFC de quien los cobra hoy por encargo tuyo o, si no tiene, su nombre. Como `endosatario` en `listarEndosos`.
+
     EstadoLoteEndoso:
       type: string
       enum: [por_firmar, registrado, retirado, vencido]
@@ -5581,12 +6296,17 @@ components:
         hash_titulo: { $ref: './schemas/titulo-pagare.schema.json#/$defs/hash' }
     RevisionAvisoDeudores:
       type: object
-      required: [motivo, de, para, atiende, cuenta, cuenta_pedida_en, deudores, no_pueden, totales]
+      required: [motivo, de, para, atiende, antes_atendia, cuenta, cuenta_pedida_en, deudores, no_pueden, totales]
       properties:
         motivo:
           type: [string, 'null']
-          enum: [emision, endoso, null]
-          description: '`emision`: el pagaré no ha cambiado de dueño y sólo se dice dónde se paga; ahí `de` y `para` son la misma persona (ADR-135).'
+          enum: [emision, endoso, cobranza, null]
+          description: |
+            `emision`: el pagaré no ha cambiado de dueño y sólo se dice dónde se paga; ahí `de` y `para` son la misma persona (ADR-135). `cobranza`: ya
+            sabían de quién es y a qué cuenta se paga, y lo único que cambió es quién los atiende (ADR-141).
+        antes_atendia:
+          description: En `cobranza`, quién los atendía la última vez que se les avisó, si es el mismo en todos.
+          oneOf: [{ $ref: '#/components/schemas/PersonaBreve' }, { type: 'null' }]
         atiende:
           description: Quien los cobra por encargo de quien los tiene, si es el mismo en todos (ADR-136).
           oneOf: [{ $ref: '#/components/schemas/PersonaBreve' }, { type: 'null' }]
@@ -5708,12 +6428,17 @@ components:
             importe: { $ref: './schemas/titulo-pagare.schema.json#/$defs/dinero' }
     AvisoDeudores:
       type: object
-      required: [id, relacion, creado_en, motivo, de, para, atiende, cuenta, vigencia, titulos, resumen]
+      required: [id, relacion, creado_en, motivo, de, para, atiende, antes_atendia, cuenta, vigencia, titulos, resumen]
       properties:
         motivo:
           type: [string, 'null']
-          enum: [emision, endoso, null]
-          description: '`emision`: el pagaré no ha cambiado de dueño y sólo se dice dónde se paga; ahí `de` y `para` son la misma persona (ADR-135).'
+          enum: [emision, endoso, cobranza, null]
+          description: |
+            `emision`: el pagaré no ha cambiado de dueño y sólo se dice dónde se paga; ahí `de` y `para` son la misma persona (ADR-135). `cobranza`: ya
+            sabían de quién es y a qué cuenta se paga, y lo único que cambió es quién los atiende (ADR-141).
+        antes_atendia:
+          description: En `cobranza`, quién los atendía la última vez que se les avisó, si es el mismo en todos.
+          oneOf: [{ $ref: '#/components/schemas/PersonaBreve' }, { type: 'null' }]
         atiende:
           description: Quien los cobra por encargo de quien los tiene, si es el mismo en todos (ADR-136).
           oneOf: [{ $ref: '#/components/schemas/PersonaBreve' }, { type: 'null' }]
@@ -5762,14 +6487,19 @@ components:
                     items: { $ref: '#/components/schemas/PagareAvisado' }
     AvisoDeudor:
       type: object
-      required: [estado, motivo, deudor, de, para, atiende, cuenta, enterado_en, ya_pago_en, pagares]
+      required: [estado, motivo, deudor, de, para, atiende, antes_atendia, cuenta, enterado_en, ya_pago_en, pagares]
       properties:
         motivo:
           type: string
-          enum: [emision, endoso]
-          description: '`emision`: el pagaré no ha cambiado de dueño; el aviso sólo dice dónde se paga (ADR-135).'
+          enum: [emision, endoso, cobranza]
+          description: |
+            `emision`: el pagaré no ha cambiado de dueño; el aviso sólo dice dónde se paga (ADR-135). `cobranza`: sólo cambió quién lo atiende; se le debe
+            al mismo y en la misma cuenta (ADR-141).
         atiende:
-          description: Quien los cobra por encargo de quien los tiene (ADR-136).
+          description: Quien los cobra hoy por encargo de quien los tiene, aunque el aviso sea de antes (ADR-136).
+          oneOf: [{ $ref: '#/components/schemas/PersonaBreve' }, { type: 'null' }]
+        antes_atendia:
+          description: En `cobranza`, quién lo atendía.
           oneOf: [{ $ref: '#/components/schemas/PersonaBreve' }, { type: 'null' }]
         estado:
           type: string
@@ -5807,13 +6537,15 @@ components:
     MotivoFueraDeLote:
       type: string
       enum: [no_encontrado, no_lo_tienes, no_vigente, en_garantia, cancelacion, sustitucion, por_firmar, en_otro_lote, sin_espacio, identidad,
-             sin_garantia, aparte]
+             sin_garantia, aparte, no_lo_cobra, dos_encargos, encargo_aparte, ya_lo_cobra]
       description: |
         `no_lo_tienes`: lo puedes ver, pero hoy lo tiene otro. `no_vigente`: borrador, pagado, cancelado o anulado. `por_firmar`: ya
         tiene un endoso con su liga abierta. `sin_espacio`: su hoja de endosos está llena o es de una plantilla sin hoja.
         `identidad`: lo tiene una persona física y su plantilla pide verificar su identidad; fírmalo aparte. Si lo tiene una empresa,
         va en el lote (ADR-129). Al liberar (ADR-124), `sin_garantia`: no lo tienes en garantía; `aparte`: su garantía se firmó en una
-        constancia aparte, así que se libera solo.
+        constancia aparte, así que se libera solo. Al cambiar quién cobra (ADR-141), `no_lo_cobra`: hoy no lo cobra esa persona por encargo tuyo;
+        `dos_encargos`: tiene dos del mismo pagaré, quítale uno aparte; `encargo_aparte`: su encargo está en una constancia aparte y se quita solo;
+        `ya_lo_cobra`: quien lo va a cobrar ya lo cobra.
 
     PagareDeLote:
       type: object
@@ -5894,8 +6626,18 @@ components:
     LoteEndoso:
       type: object
       required: [id, numero, estado, relacion, clase, motivo, endosante, endosatario, sin_responsabilidad, lugar, creado_en, vence, cerrado_en,
-                 totales, firmados, cobranza, hash_lista]
+                 totales, firmados, cobranza, cambio, hash_lista]
       properties:
+        cambio:
+          description: ADR-141. Si con este lote alguien dejó de cobrar los pagarés. Null en los demás.
+          oneOf:
+            - { type: 'null' }
+            - type: object
+              required: [de, motivo, tiene_instruccion]
+              properties:
+                de: { $ref: '#/components/schemas/PersonaBreve' }
+                motivo: { type: [string, 'null'], description: Sólo lo ve quien lo cambió. }
+                tiene_instruccion: { type: boolean, description: 'Si hay una que bajar con `descargarInstruccionLote`. Sólo lo sabe quien lo cambió.' }
         cobranza:
           description: ADR-136. Quién se propuso para cobrarlos. Null si no se dijo.
           oneOf:
@@ -5911,7 +6653,10 @@ components:
         numero: { type: string, description: 'El que se imprime en cada endoso y en el acta.' }
         estado: { $ref: '#/components/schemas/EstadoLoteEndoso' }
         relacion: { type: string, enum: [enviados, recibidos] }
-        clase: { type: string, enum: [propiedad, garantia, procuracion, liberacion] }
+        clase:
+          type: string
+          enum: [propiedad, garantia, procuracion, liberacion, cancelacion]
+          description: 'En `cancelacion` nadie recibe nada: `endosatario` es a quien se le quitó el cobro (ADR-141).'
         motivo:
           description: Sólo en una liberación (ADR-124); en los demás, null.
           type: [string, 'null']
@@ -7203,7 +7948,7 @@ components:
 
     TipoDocumento:
       type: string
-      enum: [poder, folio_mercantil, comprobante_pago, convenio, resolucion_judicial, constancia_firmeza, oficio_judicial, contrato_administracion, otro]
+      enum: [poder, folio_mercantil, comprobante_pago, convenio, resolucion_judicial, constancia_firmeza, oficio_judicial, contrato_administracion, instruccion_cobranza, otro]
 
     ReferenciaDocumento:
       type: object

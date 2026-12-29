@@ -78,6 +78,22 @@ export const OPERACIONES = Object.freeze({
   pedirCuentaCobro: op("POST", "/v1/titulos/{folio}/peticion-cuenta-cobro", { idempotencia: true }),
   encargarCobroLote: op("POST", "/v1/endosos-por-lote/{lote_id}/encargo", { idempotencia: true }),
   descargarContratoLote: op("GET", "/v1/endosos-por-lote/{lote_id}/contrato", { respuesta: "binaria" }),
+  descargarInstruccionLote: op("GET", "/v1/endosos-por-lote/{lote_id}/instruccion", { respuesta: "binaria" }),
+  cambiarQuienCobra: op("POST", "/v1/encargos-por-lote", { idempotencia: true }),
+  listarCarterasEncargadas: op("GET", "/v1/carteras-encargadas"),
+  obtenerCarteraEncargada: op("GET", "/v1/carteras-encargadas/{cartera_id}"),
+  ponerLimitesCartera: op("PUT", "/v1/carteras-encargadas/{cartera_id}/limites"),
+  obtenerCobranza: op("GET", "/v1/carteras-encargadas/{cartera_id}/cobranza"),
+  declararDeposito: op("POST", "/v1/carteras-encargadas/{cartera_id}/depositos", { idempotencia: true }),
+  listarReportesCartera: op("GET", "/v1/carteras-encargadas/{cartera_id}/reportes"),
+  entregarReporteCartera: op("POST", "/v1/carteras-encargadas/{cartera_id}/reportes", { idempotencia: true }),
+  descargarReporteCartera: op("GET", "/v1/carteras-encargadas/{cartera_id}/reportes/{reporte_id}", { respuesta: "binaria" }),
+  listarMensajesCartera: op("GET", "/v1/carteras-encargadas/{cartera_id}/mensajes"),
+  escribirEnCartera: op("POST", "/v1/carteras-encargadas/{cartera_id}/mensajes", { idempotencia: true }),
+  designarEnCartera: op("POST", "/v1/carteras-encargadas/{cartera_id}/designaciones", { idempotencia: true }),
+  listarDesignaciones: op("GET", "/v1/designaciones"),
+  responderDesignacion: op("POST", "/v1/designaciones/{designacion_id}/respuesta", { idempotencia: true }),
+  retirarDesignacion: op("POST", "/v1/designaciones/{designacion_id}/retiro", { idempotencia: true }),
   listarBancos: op("GET", "/v1/bancos"),
   avisarPago: op("POST", "/v1/titulos/{folio}/avisos-pago", { idempotencia: true }),
   listarAvisosPago: op("GET", "/v1/avisos-pago"),
@@ -329,6 +345,22 @@ export class ErrorUso extends Error {
  * @property {Operacion} pedirCuentaCobro  Pedirle a quien tiene el pagaré que ponga su cuenta (ADR-135). Exige `idempotencia`.
  * @property {Operacion} encargarCobroLote  Encargar el cobro de la cartera que recibiste (ADR-136). Exige `idempotencia`.
  * @property {OperacionDescarga} descargarContratoLote  El contrato de administración que acompaña un lote.
+ * @property {OperacionDescarga} descargarInstruccionLote  La instrucción que anexaste al cambiar quién cobra.
+ * @property {Operacion} cambiarQuienCobra  Le quita el cobro a quien se lo encargaste y, si dices a quién, se lo da en el mismo acto (ADR-141). Exige `idempotencia`.
+ * @property {Operacion} listarCarterasEncargadas  Las carteras que cobra alguien más: las tuyas, las que cobras, las que revisas y donde eres suplente (ADR-142).
+ * @property {Operacion} obtenerCarteraEncargada  Cómo va una cartera que cobra alguien más.
+ * @property {Operacion} ponerLimitesCartera  Desde cuándo quieres que te avisemos. Sólo el dueño.
+ * @property {Operacion} obtenerCobranza  Lo cobrado en un mes contra lo que llegó al dueño.
+ * @property {Operacion} declararDeposito  Con qué SPEI pasaste lo que cobraste. Exige `idempotencia`.
+ * @property {Operacion} listarReportesCartera  Los reportes entregados.
+ * @property {Operacion} entregarReporteCartera  Entregarle al dueño el reporte del mes. Exige `idempotencia`.
+ * @property {OperacionDescarga} descargarReporteCartera  Un reporte, en PDF.
+ * @property {Operacion} listarMensajesCartera  Los mensajes de una cartera.
+ * @property {Operacion} escribirEnCartera  Preguntarle a quien cobra, o avisarle al dueño. Exige `idempotencia`.
+ * @property {Operacion} designarEnCartera  Proponer a un suplente, o a quien revise. Exige `idempotencia`.
+ * @property {Operacion} listarDesignaciones  Lo que te propusieron y lo que ya aceptaste.
+ * @property {Operacion} responderDesignacion  Aceptar ser suplente, o revisar. Exige `idempotencia`.
+ * @property {Operacion} retirarDesignacion  Quitar a un suplente o a quien revisa. Exige `idempotencia`.
  * @property {Operacion} listarBancos  Los bancos del SPEI y su clave, para `banco_emisor`.
  * @property {Operacion} avisarPago  Un pago le llegó a quien ya no tiene el pagaré (ADR-134). Exige `idempotencia`.
  * @property {Operacion} listarAvisosPago  Los que mandaste y los que te tocan.
