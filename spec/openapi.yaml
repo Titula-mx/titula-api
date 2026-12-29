@@ -2757,15 +2757,18 @@ paths:
       - name: codigo
         in: path
         required: true
-        description: Código de consulta judicial. Se acepta en minúsculas, sin guiones y con O, I o L en lugar de 0 y 1.
-        schema: { type: string, minLength: 20, maxLength: 40 }
+        description: |
+          Escribe `liga` y manda el código de consulta judicial en `Titula-Liga`, para que no quede en la bitácora de ningún
+          servidor. Se acepta en minúsculas, sin guiones y con O, I o L en lugar de 0 y 1.
+        schema: { type: string, maxLength: 40 }
+      - $ref: '#/components/parameters/Liga'
     get:
       tags: [Consulta judicial]
       operationId: consultarTituloJudicial
       summary: Consulta judicial del título (sin autenticación)
       description: |
         Con un código vigente: existencia, circulación e integridad del título. La página para personas está en
-        `/consulta-judicial/{codigo}` y las descargas en `/consulta-judicial/{codigo}/documento` y `/expediente`.
+        `/consulta-judicial/abrir#<código>`. Las descargas están en `enlaces` y piden el mismo encabezado `Titula-Liga`.
         Cada consulta queda registrada.
       security: []
       responses:
@@ -3076,11 +3079,8 @@ paths:
         identidad de esa persona se verificó al contratar.
       security: []
       parameters:
-        - name: token
-          in: path
-          required: true
-          description: El de la liga que llegó por correo. Trátalo como un secreto.
-          schema: { type: string }
+        - $ref: '#/components/parameters/TokenLiga'
+        - $ref: '#/components/parameters/Liga'
       responses:
         '200':
           description: Estado.
@@ -3101,11 +3101,8 @@ paths:
         de espera, y se avisa a su correo y al del representante legal; cualquiera de los dos puede detenerla.
       security: []
       parameters:
-        - name: token
-          in: path
-          required: true
-          description: El de la liga que llegó por correo. Trátalo como un secreto.
-          schema: { type: string }
+        - $ref: '#/components/parameters/TokenLiga'
+        - $ref: '#/components/parameters/Liga'
       responses:
         '200':
           description: Con la dirección para verificarse.
@@ -3126,11 +3123,8 @@ paths:
         lo nuevo. Se puede repetir durante una hora.
       security: []
       parameters:
-        - name: token
-          in: path
-          required: true
-          description: El de la liga que llegó por correo. Trátalo como un secreto.
-          schema: { type: string }
+        - $ref: '#/components/parameters/TokenLiga'
+        - $ref: '#/components/parameters/Liga'
       responses:
         '200':
           description: Página de Titula ID; vence en una hora.
@@ -3149,11 +3143,8 @@ paths:
       description: Con el secreto del aviso de espera, que sólo sirve para esto. Detiene todas las que esa persona tenga abiertas.
       security: []
       parameters:
-        - name: token
-          in: path
-          required: true
-          description: El de la liga para detener, que llega a la persona y al representante legal.
-          schema: { type: string }
+        - $ref: '#/components/parameters/TokenLiga'
+        - $ref: '#/components/parameters/Liga'
       responses:
         '200':
           description: Detenida. El acceso queda como estaba.
@@ -3756,7 +3747,8 @@ paths:
 
   /v1/avisos-deudor/{token}:
     parameters:
-      - $ref: '#/components/parameters/TokenAviso'
+      - $ref: '#/components/parameters/TokenLiga'
+      - $ref: '#/components/parameters/Liga'
     get:
       tags: [Circulación]
       operationId: obtenerAvisoDeudor
@@ -3775,7 +3767,8 @@ paths:
 
   /v1/avisos-deudor/{token}/enterado:
     parameters:
-      - $ref: '#/components/parameters/TokenAviso'
+      - $ref: '#/components/parameters/TokenLiga'
+      - $ref: '#/components/parameters/Liga'
     post:
       tags: [Circulación]
       operationId: confirmarAvisoDeudor
@@ -3796,7 +3789,8 @@ paths:
 
   /v1/avisos-deudor/{token}/ya-pague:
     parameters:
-      - $ref: '#/components/parameters/TokenAviso'
+      - $ref: '#/components/parameters/TokenLiga'
+      - $ref: '#/components/parameters/Liga'
     post:
       tags: [Circulación]
       operationId: declararPagoPrevio
@@ -3815,7 +3809,8 @@ paths:
 
   /v1/avisos-deudor/{token}/acuse:
     parameters:
-      - $ref: '#/components/parameters/TokenAviso'
+      - $ref: '#/components/parameters/TokenLiga'
+      - $ref: '#/components/parameters/Liga'
     get:
       tags: [Circulación]
       operationId: descargarMiAcuse
@@ -4061,7 +4056,8 @@ paths:
 
   /v1/relaciones/{token}:
     parameters:
-      - $ref: '#/components/parameters/TokenRelacion'
+      - $ref: '#/components/parameters/TokenLiga'
+      - $ref: '#/components/parameters/Liga'
     get:
       tags: [Circulación]
       operationId: obtenerRelacion
@@ -4117,7 +4113,8 @@ paths:
 
   /v1/relaciones/{token}/pruebas:
     parameters:
-      - $ref: '#/components/parameters/TokenRelacion'
+      - $ref: '#/components/parameters/TokenLiga'
+      - $ref: '#/components/parameters/Liga'
     get:
       tags: [Circulación]
       operationId: obtenerPruebasRelacion
@@ -4211,11 +4208,8 @@ paths:
 
   /v1/entregas/{token}:
     parameters:
-      - name: token
-        in: path
-        required: true
-        description: El de la liga del correo. Es un secreto.
-        schema: { type: string }
+      - $ref: '#/components/parameters/TokenLiga'
+      - $ref: '#/components/parameters/Liga'
     get:
       tags: [Contratación]
       operationId: obtenerEntrega
@@ -4235,11 +4229,8 @@ paths:
 
   /v1/entregas/{token}/rechazo:
     parameters:
-      - name: token
-        in: path
-        required: true
-        description: El de la liga del correo. Es un secreto.
-        schema: { type: string }
+      - $ref: '#/components/parameters/TokenLiga'
+      - $ref: '#/components/parameters/Liga'
     post:
       tags: [Contratación]
       operationId: rechazarEntrega
@@ -4257,11 +4248,8 @@ paths:
 
   /v1/entregas/{token}/boveda:
     parameters:
-      - name: token
-        in: path
-        required: true
-        description: El de la liga del correo. Es un secreto.
-        schema: { type: string }
+      - $ref: '#/components/parameters/TokenLiga'
+      - $ref: '#/components/parameters/Liga'
     post:
       tags: [Contratación]
       operationId: abrirBoveda
@@ -4369,11 +4357,8 @@ paths:
       summary: En qué va una contratación
       security: []
       parameters:
-        - name: token
-          in: path
-          required: true
-          description: El que devolvió `crearContratacion`. Es la llave de esta contratación; trátalo como un secreto.
-          schema: { type: string }
+        - $ref: '#/components/parameters/TokenLiga'
+        - $ref: '#/components/parameters/Liga'
       responses:
         '200':
           description: Contratación.
@@ -4390,11 +4375,8 @@ paths:
       summary: Elegir otro plan antes de firmar
       security: []
       parameters:
-        - name: token
-          in: path
-          required: true
-          description: El que devolvió `crearContratacion`. Es la llave de esta contratación; trátalo como un secreto.
-          schema: { type: string }
+        - $ref: '#/components/parameters/TokenLiga'
+        - $ref: '#/components/parameters/Liga'
       requestBody:
         required: true
         content:
@@ -4425,11 +4407,8 @@ paths:
         prueba después su e.firma. En el sandbox sólo se acepta `ejemplo: true`: ahí no entran datos reales.
       security: []
       parameters:
-        - name: token
-          in: path
-          required: true
-          description: El que devolvió `crearContratacion`. Es la llave de esta contratación; trátalo como un secreto.
-          schema: { type: string }
+        - $ref: '#/components/parameters/TokenLiga'
+        - $ref: '#/components/parameters/Liga'
       requestBody:
         required: true
         content:
@@ -4459,11 +4438,8 @@ paths:
         ADR-101. Sólo cuando `cuenta` es `correo_con_cuenta`; en otro caso responde 409.
       security: []
       parameters:
-        - name: token
-          in: path
-          required: true
-          description: El que devolvió `crearContratacion`. Es la llave de esta contratación; trátalo como un secreto.
-          schema: { type: string }
+        - $ref: '#/components/parameters/TokenLiga'
+        - $ref: '#/components/parameters/Liga'
       requestBody:
         required: true
         content:
@@ -4501,11 +4477,8 @@ paths:
         siguiente intento.
       security: []
       parameters:
-        - name: token
-          in: path
-          required: true
-          description: El que devolvió `crearContratacion`. Es la llave de esta contratación; trátalo como un secreto.
-          schema: { type: string }
+        - $ref: '#/components/parameters/TokenLiga'
+        - $ref: '#/components/parameters/Liga'
       requestBody:
         required: true
         content:
@@ -4539,11 +4512,8 @@ paths:
         confirma el pago.
       security: []
       parameters:
-        - name: token
-          in: path
-          required: true
-          description: El que devolvió `crearContratacion`. Es la llave de esta contratación; trátalo como un secreto.
-          schema: { type: string }
+        - $ref: '#/components/parameters/TokenLiga'
+        - $ref: '#/components/parameters/Liga'
       requestBody:
         required: true
         content:
@@ -5175,6 +5145,22 @@ components:
       in: path
       required: true
       schema: { type: string, pattern: '^plc_[0-9a-z]{26}$' }
+    TokenLiga:
+      name: token
+      in: path
+      required: true
+      description: |
+        Escribe `liga` y manda el secreto en `Titula-Liga` (ADR-139). El secreto nunca va en la dirección, porque los servidores
+        de en medio la anotan. En el sandbox, hasta el 31 de enero de 2027, también se acepta aquí.
+      schema: { type: string, maxLength: 128 }
+    Liga:
+      name: Titula-Liga
+      in: header
+      required: false
+      description: |
+        El secreto de la liga: lo que viene después de `#` en la que llegó por correo o el que devolvió la operación que la creó.
+        Es una llave: no lo guardes en bitácoras ni lo pongas en una dirección.
+      schema: { type: string, minLength: 16, maxLength: 128 }
     Folio:
       name: folio
       in: path
@@ -5226,18 +5212,6 @@ components:
       in: path
       required: true
       schema: { type: string, pattern: '^dn_[0-9A-HJKMNP-TV-Z]{26}$' }
-    TokenAviso:
-      name: token
-      in: path
-      required: true
-      description: El secreto que viene después de `#` en la liga del correo.
-      schema: { type: string, minLength: 20, maxLength: 100 }
-    TokenRelacion:
-      name: token
-      in: path
-      required: true
-      description: El de la liga del correo. Es un secreto.
-      schema: { type: string }
     Cursor:
       name: cursor
       in: query

@@ -8,14 +8,15 @@
 //     idempotencia; úsala derivada de tu propio registro, p. ej. "portal-pagare-<id>-v1");
 //   - montos (`monto`) como texto decimal, nunca número;
 //   - parámetros de ruta sólo con letras, dígitos, "_" y "-";
-//   - https, salvo en la propia máquina.
+//   - https, salvo en la propia máquina;
+//   - el secreto de una liga (`token`, `codigo`) va en el encabezado Titula-Liga, nunca en la dirección.
 //
 // Nunca imprime ni devuelve en errores el token ni la llave.
 //
 // No sigue redirecciones: pide `redirect: "manual"` (Cloudflare Workers, donde corren las funciones de Base44, sólo admite
 // "follow" y "manual") y trata cualquier 3xx como error, para que el token nunca viaje a otro sitio.
 
-export const VERSION = "0.2.0";
+export const VERSION = "0.3.0";
 export const VERSION_API = "v0.1";
 
 /**
@@ -250,7 +251,8 @@ export class ErrorUso extends Error {
  * @property {string} [entrega_id]  Parámetro de ruta de retirarEntrega.
  * @property {string} [oficio_id]  Parámetro de ruta de descargarOficioJudicial, verPaginaOficioJudicial y resolverOficioJudicial.
  * @property {number} [pagina]  Parámetro de ruta de verPaginaOficioJudicial, desde 1.
- * @property {string} [codigo]  Código de consulta judicial (consultarTituloJudicial).
+ * @property {string} [codigo]  Código de consulta judicial (consultarTituloJudicial). Viaja en el encabezado Titula-Liga.
+ * @property {string} [token]  El secreto de una liga. Viaja en el encabezado Titula-Liga, nunca en la dirección.
  * @property {Record<string, string|number|boolean|null|undefined>} [consulta]  Parámetros de consulta.
  * @property {object} [cuerpo]  Cuerpo JSON. Todo `monto` va como texto decimal.
  * @property {FormData} [formulario]  Sólo verificarArchivo.
@@ -491,6 +493,8 @@ export class ErrorUso extends Error {
  */
 
 const SEGMENTO = /^[A-Za-z0-9_-]{1,128}$/;
+const SECRETOS = new Set(["token", "codigo"]);
+const SECRETO = /^[A-Za-z0-9._-]{16,128}$/;
 const LLAVE_IDEMPOTENCIA = /^[\x21-\x7e]{16,128}$/;
 const REINTENTAR = new Set([429, 502, 503, 504]);
 const LOCALES = new Set(["localhost", "127.0.0.1", "[::1]"]);
@@ -769,6 +773,7 @@ export function crearCliente(opciones = /** @type {OpcionesCliente} */ ({})) {
    */
   function armarRuta(nombre, plantilla, args) {
     return plantilla.replace(/\{(\w+)\}/g, (/** @type {string} */ _, /** @type {string} */ p) => {
+      if (SECRETOS.has(p)) return "liga"; // ADR-139
       const v = args[p];
       if (typeof v !== "string" || !SEGMENTO.test(v)) {
         throw new ErrorUso(`${nombre}: ${p} debe ser texto con letras, dígitos, "_" o "-"`);
@@ -800,6 +805,14 @@ export function crearCliente(opciones = /** @type {OpcionesCliente} */ ({})) {
     }
     /** @type {Record<string, string>} */
     const encabezados = { Accept: "application/json, application/problem+json" };
+    const secreto = [...SECRETOS].find((p) => o.ruta.includes(`{${p}}`));
+    if (secreto) {
+      const v = /** @type {any} */ (args)[secreto];
+      if (typeof v !== "string" || !SECRETO.test(v)) {
+        throw new ErrorUso(`${nombre}: ${secreto} debe ser el secreto de la liga, completo`);
+      }
+      encabezados["Titula-Liga"] = v;
+    }
     if (o.idempotencia) {
       if (typeof args.idempotencia !== "string" || !LLAVE_IDEMPOTENCIA.test(args.idempotencia)) {
         throw new ErrorUso(`${nombre}: idempotencia es obligatoria (16 a 128 caracteres visibles, estable entre reintentos)`);
