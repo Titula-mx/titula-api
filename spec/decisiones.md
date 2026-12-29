@@ -324,3 +324,18 @@ Si el pagaré se emitió con una plantilla A1, el deudor y el aval verifican su 
 
 ## ADR-133 · Quién firmó por cada empresa
 En un aval, un endoso, una liberación o una cancelación que firma una empresa, `firma.registrada` trae `representante.nombre` si al pedirlo dijiste quién firma por ella. La consulta judicial agrega `firmas`: todas las del título, también las de avales y endosos posteriores, con `quien_firmo`. En `registrarPago`, una `fecha_valor` anterior a la fecha de suscripción responde 422.
+
+## ADR-134 · Un pago que le llegó a quien ya no tiene el pagaré
+Si ya endosaste un pagaré y el deudor te pagó a ti, no lo registras: lo avisas con `avisarPago`, y dices si ya pasaste el dinero y con qué SPEI. Quien tiene el pagaré contesta con `responderAvisoPago`; hasta entonces el saldo no cambia. También funciona al revés: quien lo tiene te lo puede pedir. En `registrarPago` ya basta la clave de rastreo y el banco del que salió: Titula busca el SPEI en la cuenta de cobro de quien tiene el pagaré y, si llegó a la de alguien que ya lo endosó, responde 409 `otra-cuenta` y dice de quién es. Mandar la cuenta completa sigue funcionando. Cada pago dice ahora `cuenta`, `registrado_por`, `avisado_por` y `recibido_por`. Hay dos webhooks nuevos, `entrega.cambio` y `aviso_pago.cambio`: no son eventos de la cadena. En el sandbox, una clave de rastreo que empieza con `CTA` y cuatro cifras sólo existe en la cuenta que termina así. Los avisos de pago existen, por ahora, sólo en el sandbox.
+
+## ADR-135 · Que el deudor sepa dónde pagar desde que firma
+Si tu organización ya puso su cuenta de cobro con `ponerCuentaCobro`, el deudor la ve al terminar de firmar y le llega un correo con una liga para volver a verla. No va escrita en el pagaré: si lo endosas, la cuenta cambia y el pagaré no. En los avisos, `motivo` dice si es de una emisión o de un endoso. Si ya endosaste un pagaré y quien lo tiene no ha puesto su cuenta, pídesela con `pedirCuentaCobro`. Existe, por ahora, sólo en el sandbox.
+
+## ADR-136 · Quién va a cobrar una cartera que se entrega
+Al endosar una cartera en propiedad, `cobranza` dice quién la va a cobrar: tú, quien la recibe u otra empresa. Puede llevar el contrato de administración. Es una propuesta y no va escrita en el endoso, que es puro y simple. Quien la recibe firma el encargo de todos con `encargarCobroLote`; al firmarse, a cada deudor le llega un correo que dice quién lo atiende y dónde se paga. Existe, por ahora, sólo en el sandbox.
+
+## ADR-137 · La relación de lo que te han endosado
+`listarEndosos` y `resumenEndosos` aceptan `relacion=recibidos`: los pagarés que te endosaron, por quién lo hizo. Con `crearAccesoRelacion` también se la puedes compartir a un auditor o a quien te fondea, completa o, con `detalle: totales`, sólo las sumas. Compartirla existe, por ahora, sólo en el sandbox.
+
+## ADR-138 · Quién firmó un endoso y si sus facultades se revisaron
+Cada endoso en `circulacion.endosos` trae `firmo`: el nombre de quien firmó por la empresa que endosa, si se dijo, y si sus facultades se revisaron con `representacion`. Revisarlas es opcional al endosar; quien recibe puede pedirlas. `obtenerCuentaCobro` dice también el RFC de la organización.

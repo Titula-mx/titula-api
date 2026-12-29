@@ -74,6 +74,16 @@ export const OPERACIONES = Object.freeze({
   recordarPeticionLiberacion: op("POST", "/v1/titulos/{folio}/peticiones-liberacion/{peticion_id}/recordatorio", { idempotencia: true }),
   retirarPeticionLiberacion: op("POST", "/v1/titulos/{folio}/peticiones-liberacion/{peticion_id}/retiro", { idempotencia: true }),
   descargarComprobantePeticion: op("GET", "/v1/titulos/{folio}/peticiones-liberacion/{peticion_id}/comprobante", { respuesta: "binaria" }),
+  pedirCuentaCobro: op("POST", "/v1/titulos/{folio}/peticion-cuenta-cobro", { idempotencia: true }),
+  encargarCobroLote: op("POST", "/v1/endosos-por-lote/{lote_id}/encargo", { idempotencia: true }),
+  descargarContratoLote: op("GET", "/v1/endosos-por-lote/{lote_id}/contrato", { respuesta: "binaria" }),
+  listarBancos: op("GET", "/v1/bancos"),
+  avisarPago: op("POST", "/v1/titulos/{folio}/avisos-pago", { idempotencia: true }),
+  listarAvisosPago: op("GET", "/v1/avisos-pago"),
+  obtenerAvisoPago: op("GET", "/v1/avisos-pago/{aviso_id}"),
+  pasarPago: op("POST", "/v1/avisos-pago/{aviso_id}/pase", { idempotencia: true }),
+  responderAvisoPago: op("POST", "/v1/avisos-pago/{aviso_id}/respuesta", { idempotencia: true }),
+  retirarAvisoPago: op("POST", "/v1/avisos-pago/{aviso_id}/retiro", { idempotencia: true }),
   revisarAvisoDeudores: op("POST", "/v1/avisos-deudores/revision"),
   avisarDeudores: op("POST", "/v1/avisos-deudores", { idempotencia: true }),
   listarAvisosDeudores: op("GET", "/v1/avisos-deudores"),
@@ -314,6 +324,16 @@ export class ErrorUso extends Error {
  * @property {Operacion} recordarPeticionLiberacion  Una vez al día. Exige `idempotencia`.
  * @property {Operacion} retirarPeticionLiberacion  Exige `idempotencia`.
  * @property {OperacionDescarga} descargarComprobantePeticion  El comprobante de pago que acompaña la petición, en PDF.
+ * @property {Operacion} pedirCuentaCobro  Pedirle a quien tiene el pagaré que ponga su cuenta (ADR-135). Exige `idempotencia`.
+ * @property {Operacion} encargarCobroLote  Encargar el cobro de la cartera que recibiste (ADR-136). Exige `idempotencia`.
+ * @property {OperacionDescarga} descargarContratoLote  El contrato de administración que acompaña un lote.
+ * @property {Operacion} listarBancos  Los bancos del SPEI y su clave, para `banco_emisor`.
+ * @property {Operacion} avisarPago  Un pago le llegó a quien ya no tiene el pagaré (ADR-134). Exige `idempotencia`.
+ * @property {Operacion} listarAvisosPago  Los que mandaste y los que te tocan.
+ * @property {Operacion} obtenerAvisoPago  Cómo va un pago avisado.
+ * @property {Operacion} pasarPago  Con qué SPEI pasaste el dinero. Exige `idempotencia`.
+ * @property {Operacion} responderAvisoPago  Confirmar que te llegó, o decir que no. Exige `idempotencia`.
+ * @property {Operacion} retirarAvisoPago  Exige `idempotencia`.
  * @property {Operacion} revisarAvisoDeudores  Quién debe esos pagarés y a dónde se le escribiría. No manda nada (ADR-125).
  * @property {Operacion} avisarDeudores  Un correo a cada deudor con a quién pagarle ahora. Exige `idempotencia`.
  * @property {Operacion} listarAvisosDeudores  Los que mandaste y los que se mandaron a tu favor.
@@ -437,7 +457,8 @@ export class ErrorUso extends Error {
 
 /**
  * Evento de un título, como lo describe spec/schemas/evento.schema.json. En una alerta de consumo (`consumo.cerca`,
- * `consumo.alcanzado`; ADR-113) sólo vienen `id`, `tipo`, `ocurrido_en` y `datos`.
+ * `consumo.alcanzado`; ADR-113) sólo vienen `id`, `tipo`, `ocurrido_en` y `datos`; en una novedad (`entrega.cambio`,
+ * `aviso_pago.cambio`; ADR-134), además `folio`.
  * @typedef {object} EventoTitulo
  * @property {string} id
  * @property {string} tipo  P. ej. "titulo.emitido".
