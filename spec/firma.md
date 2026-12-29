@@ -1,6 +1,6 @@
 # Titula · Protocolo de firma en el dispositivo, v0.1
 
-El firmante abre la liga de un solo uso (`/firma/{token}`) que entrega `POST /v1/titulos/{folio}/sesiones-firma`. Todo ocurre en esa página, servida por Titula.
+El firmante abre la liga de un solo uso (`/firma/abrir#<secreto>`) que entrega `POST /v1/titulos/{folio}/sesiones-firma`. Esa página manda el secreto una vez, en el cuerpo, y recibe una galleta que sólo sirve para esa sesión; de ahí en adelante la dirección es `/firma/{id}`, con el id de la sesión, que no abre nada por sí solo (ADR-139). Donde aquí dice `{token}` va ese id. Todo ocurre en esa página, servida por Titula.
 
 | Paso | Dónde | Qué viaja |
 |---|---|---|
@@ -38,7 +38,7 @@ El firmante abre la liga de un solo uso (`/firma/{token}`) que entrega `POST /v1
 - Titula no guarda la liga en claro. El código vence a los 10 minutos y sirve una vez; el cifrado se borra al recogerlo.
 
 ## Un lote de endosos (ADR-123)
-La liga `/firma-lote/{token}` la entrega `POST /v1/endosos-por-lote/{lote_id}/sesiones-firma`. La llave se abre una vez y se usa en el navegador para cada pagaré.
+La liga `/firma-lote/abrir#<secreto>` la entrega `POST /v1/endosos-por-lote/{lote_id}/sesiones-firma`. La llave se abre una vez y se usa en el navegador para cada pagaré.
 
 | Paso | Dónde | Qué viaja |
 |---|---|---|

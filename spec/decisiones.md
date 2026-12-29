@@ -339,3 +339,6 @@ Al endosar una cartera en propiedad, `cobranza` dice quién la va a cobrar: tú,
 
 ## ADR-138 · Quién firmó un endoso y si sus facultades se revisaron
 Cada endoso en `circulacion.endosos` trae `firmo`: el nombre de quien firmó por la empresa que endosa, si se dijo, y si sus facultades se revisaron con `representacion`. Revisarlas es opcional al endosar; quien recibe puede pedirlas. `obtenerCuentaCobro` dice también el RFC de la organización.
+
+## ADR-139 · El secreto de una liga no va en la dirección
+Las ligas que entrega la API son ahora `https://…/firma/abrir#<secreto>`: mándalas completas, tal como vienen en `url`. Lo que va después del «#» no llega a ningún servidor hasta que la persona abre la página. En las rutas de `/v1` que se autorizan con el secreto de una liga, escribe `liga` en su lugar y manda el secreto en el encabezado `Titula-Liga`; también con el código de una consulta judicial. El cliente de JavaScript ya lo hace: sigue recibiendo `token` y `codigo`. En el sandbox, el secreto en la ruta se acepta hasta el 31 de enero de 2027; en producción, no.
