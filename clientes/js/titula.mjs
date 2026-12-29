@@ -455,7 +455,7 @@ export class ErrorUso extends Error {
  * @property {Operacion} obtenerConsumo  Lo usado en un mes y lo que se cobra aparte (ADR-096).
  * @property {Operacion} obtenerDetalleConsumo  El consumo del mes, folio por folio (ADR-096).
  * @property {Operacion} listarPlanes  Planes y paquetes en venta (ADR-096).
- * @property {Operacion} listarComplementos  Lo que se puede agregar a tu plan (ADR-143).
+ * @property {Operacion} listarComplementos  Lo que se puede agregar a tu plan (ADR-143). Con `mas`, cuánto sube el mes si das a cobrar otros tantos (ADR-144).
  * @property {Operacion} cambiarComplemento  Sólo personas con organizacion:administrar (ADR-143).
  * @property {Operacion} ponerTopeGasto  Sólo personas con organizacion:administrar (ADR-096).
  * @property {Operacion} obtenerOferta  Pública: los planes para quien no es cliente (ADR-098).
