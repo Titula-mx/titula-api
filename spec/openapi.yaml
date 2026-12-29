@@ -498,7 +498,7 @@ paths:
       operationId: agregarAval
       summary: Agregar un aval a un título vigente
       description: |
-        Lo puede pedir el tenedor o el emisor original mientras el título esté vigente o vencido.
+        Lo puede pedir el tenedor mientras el título esté vigente o vencido. Quien ya lo endosó, no: responde 403 (ADR-132).
         Queda pendiente hasta que el avalista firma, por su sesión de firma, una constancia de aval que identifica el título y la huella de su PDF vigente.
       security:
         - oauth2: [titulos:emitir]
@@ -1262,7 +1262,12 @@ paths:
       summary: Registrar un pago total o parcial
       description: |
         Con SPEI, Titula valida el pago contra el CEP de Banxico usando la clave de rastreo antes de registrarlo.
-        Cuando el saldo llega a cero se genera `titulo.pagado`.
+        Cuando el saldo llega a cero se genera `titulo.pagado`. `fecha_valor` no puede ser futura ni anterior a la
+        fecha de suscripción (422, ADR-133).
+
+        Lo registra quien lo puede cobrar: el tenedor, quien lo tiene en garantía o quien lo cobra en procuración.
+        Quien ya lo endosó en propiedad recibe 403, aunque lo haya emitido. Si va a seguir administrando el cobro,
+        el tenedor se lo encarga con `endosarTitulo` en procuración (ADR-132).
       security:
         - oauth2: [titulos:pagos]
       parameters:
@@ -7091,7 +7096,7 @@ components:
 
     ConsultaJudicialPublica:
       type: object
-      required: [folio, ambiente, consultado_en, consulta, titulo, integridad, enlaces]
+      required: [folio, ambiente, consultado_en, consulta, titulo, firmas, integridad, enlaces]
       properties:
         folio: { type: string }
         ambiente:
@@ -7109,6 +7114,20 @@ components:
             creada_en: { type: string, format: date-time }
             expira_en: { type: string, format: date-time }
         titulo: { $ref: '#/components/schemas/Titulo' }
+        firmas:
+          type: array
+          description: ADR-133. Todas las firmas, también las de avales y endosos posteriores, con la persona que firmó por cada empresa.
+          items:
+            type: object
+            required: [rol, nombre, quien_firmo, nivel_firma, firmada_en]
+            properties:
+              rol: { type: string, enum: [suscriptor, aval, endosante, acreedor_prendario] }
+              nombre: { type: [string, 'null'], description: La persona o empresa que se obliga o endosa. }
+              quien_firmo:
+                type: [string, 'null']
+                description: La persona que firmó. Null si firmó una empresa y no se dijo quién lo hizo por ella.
+              nivel_firma: { type: string, enum: [A1, A2] }
+              firmada_en: { type: [string, 'null'], format: date-time }
         integridad:
           type: object
           required: [cadena_integra, firmas_validas, hash_pdf_vigente, constancias_nom151]
