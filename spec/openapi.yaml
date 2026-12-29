@@ -822,7 +822,8 @@ paths:
       description: |
         ADR-136. Quien recibió un lote con `cobranza` arma, con esta llamada, el lote de endosos en procuración a favor de quien se propuso. Van los
         que sigue teniendo, están por cobrar y todavía no le ha encargado. Se firma como cualquier lote, con `crearSesionFirmaLote`. Con
-        `avisar_deudores`, que es lo que pasa si no se dice, al firmarse le llega un correo a cada deudor.
+        `avisar_deudores`, que es lo que pasa si no se dice, al firmarse le llega un correo a cada deudor. Con `cuantos` van sólo
+        tantos, los que vencen primero, y los demás siguen por encargar.
       security:
         - oauth2: [titulos:endosar]
       parameters:
@@ -835,6 +836,7 @@ paths:
               additionalProperties: false
               properties:
                 avisar_deudores: { type: boolean, default: true }
+                cuantos: { type: integer, minimum: 1, maximum: 200, description: 'Sólo tantos, los que vencen primero. Si no se dice, todos los que faltan.' }
                 lugar: { type: string, minLength: 2, maxLength: 200 }
                 representante:
                   $ref: './schemas/titulo-pagare.schema.json#/$defs/representante'
@@ -6235,7 +6237,7 @@ components:
             por_cobrar: { $ref: '#/components/schemas/SaldosPorMoneda' }
     CarteraEncargada:
       type: object
-      required: [id, tu_papel, dueno, administrador, de, vigente, desde, titulos, por_cobrar, administracion, cobrado, medidas, limites, pasados, suplente, revisores]
+      required: [id, tu_papel, dueno, administrador, de, vigente, desde, hasta, titulos, por_cobrar, administracion, cobrado, medidas, limites, pasados, suplente, revisores]
       properties:
         id: { type: string, pattern: '^ce_[0-9A-HJKMNP-TV-Z]{26}$' }
         tu_papel: { $ref: '#/components/schemas/PapelEnCartera' }
@@ -6244,6 +6246,7 @@ components:
         de: { $ref: '#/components/schemas/QuienCobraHoy' }
         vigente: { type: boolean, description: Si hoy cobra al menos un pagaré. }
         desde: { type: string, format: date, description: El encargo más viejo de los que siguen. }
+        hasta: { type: [string, 'null'], format: date, description: 'Si ya no cobra ninguno, el día que dejó de cobrar el último. Null si sigue.' }
         titulos: { type: integer, minimum: 0 }
         por_cobrar: { $ref: '#/components/schemas/SaldosPorMoneda' }
         administracion:
