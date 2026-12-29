@@ -1831,6 +1831,7 @@ paths:
       summary: Registrar un pago total o parcial
       description: |
         Con SPEI, Titula valida el pago contra el CEP de Banxico usando la clave de rastreo antes de registrarlo.
+        Titula anota el pago; no calcula intereses ni lo reparte entre conceptos (ADR-145).
         Cuando el saldo llega a cero se genera `titulo.pagado`. `fecha_valor` no puede ser futura ni anterior a la
         fecha de suscripción (422, ADR-133).
 
@@ -2855,7 +2856,8 @@ paths:
         Sólo títulos vencidos y con saldo, para el tenedor, su procurador o el acreedor en garantía (ADR-081). No cambia
         el título. Aplica los pagos en este orden: moratorios, ordinarios, comisiones (cada uno con sus impuestos) y
         principal. Por eso el principal puede ser distinto de `saldo` del título, que resta cada pago completo. Los
-        conceptos que el pagaré no pacta van en cero.
+        conceptos que el pagaré no pacta van en cero. Es una referencia para el abogado: si tu sistema lleva los
+        intereses, vale su cifra (ADR-145).
       security:
         - oauth2: [titulos:leer]
       responses:
@@ -7640,7 +7642,7 @@ components:
             - $ref: './schemas/titulo-pagare.schema.json#/$defs/persona'
         saldo:
           description: |
-            Lo que falta por pagar con este título, según los pagos registrados. Null mientras es borrador, si se anuló o
+            El importe menos los pagos anotados. No incluye intereses: no es lo que se debe (ADR-145). Null mientras es borrador, si se anuló o
             si se canceló sin pagarse por completo (ADR-092): con un título cancelado ya no se cobra, aunque la deuda que
             le dio origen pueda seguir viva. Lo pagado hasta entonces está en los pagos.
           oneOf:
