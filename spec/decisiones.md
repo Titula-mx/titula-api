@@ -357,3 +357,9 @@ Endosar, dar el cobro, liberar una garantía o avisar a los deudores se puede co
 
 ## ADR-144 · El complemento se cobra por el máximo del mes
 El tramo de «Administración de cartera» sale del máximo de pagarés que otros te cobraron a la vez en el mes, no de los que había el día 1. El mes en que lo agregas pagas lo que queda, y si subes de tramo, la diferencia por esos mismos días. Bajar no baja el mes: cuenta para el siguiente. La diferencia nunca se cobra al momento: va en la siguiente mensualidad o, si quitas el complemento, al terminar el mes. Antes de dar el cobro de más, `listarComplementos` con `mas` dice cuánto subiría (`con_mas.sube`) y cuántos caben sin que suba (`con_mas.caben`); si subió, sale además un correo a quien administra. `obtenerConsumo` dice cuántos fueron, qué día (`maximo_en`), lo que tocaba al empezar y lo que se cobra. Quien tiene la administración por su plan no paga más ese mes.
+
+## ADR-145 · Titula anota los pagos; no calcula los intereses
+Titula gestiona el pagaré: quién lo firmó, quién lo tiene, quién lo cobra, cuánto se le ha pagado y cómo se cancela o se exhibe. No es el sistema de tu cartera: no devenga intereses, no reparte los pagos entre conceptos y no lleva estados de cuenta. `saldo` es el importe del pagaré menos los pagos anotados, no lo que se debe con intereses; esa cifra la lleva tu sistema. `obtenerAdeudo` da una referencia para preparar una demanda y no cambia el registro.
+
+## ADR-146 · Pagaré v10
+En el sandbox, los títulos nuevos usan la v10 del pagaré simple (v9 en su versión A1). Dice quién está legitimado para cobrarlo, en qué orden se aplican los pagos parciales, que las reglas de cancelación no limitan el cobro, que quien opera Titula no es parte del pagaré y que su hoja tiene seis espacios para endosos y avales. Los títulos ya creados conservan su texto. Está en revisión legal; producción no cambia.

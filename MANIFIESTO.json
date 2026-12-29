@@ -1,6 +1,6 @@
 {
   "formato": "titula.paquete-publico/1",
-  "commit_titula_core": "f47cb3e605361c5176b74333956db06e8c1c93d4",
+  "commit_titula_core": "8a6286865bf11b8c80a197f03773ca588e2e8b65",
   "version_api": "0.1.0",
   "archivos": {
     ".github/workflows/comprobar.yml": {
@@ -24,8 +24,8 @@
       "bytes": 3136
     },
     "clientes/GUIA.md": {
-      "sha256": "5a2364aff93f98c10779e9eb18f5699dd58057c847c9e52f9cf4d0e5319f1d90",
-      "bytes": 33044
+      "sha256": "cc8ef9075adff4951000b090d1273311e18a3379c144f022563308c9f0537d14",
+      "bytes": 33112
     },
     "clientes/js/LEEME.md": {
       "sha256": "d86759be44d3b9ca4a729651104f37c75057d18aad50fc8580a8415986fcaf8f",
@@ -48,8 +48,8 @@
       "bytes": 2754
     },
     "spec/decisiones.md": {
-      "sha256": "43bfafb71b3427220dc15d241e13f5b55021272a106fc837ce695b89ae1b3f93",
-      "bytes": 52815
+      "sha256": "be1dac311f47348606df47bb994a9311563fad8c583dc91985cf51f251b92cf3",
+      "bytes": 53801
     },
     "spec/ejemplos/eventos-ejemplo.json": {
       "sha256": "fd429180f69a1e438b288f8782102cf7e42c5da21295103057ece471407229d1",
@@ -76,8 +76,8 @@
       "bytes": 5366
     },
     "spec/openapi.yaml": {
-      "sha256": "5a775fd6889f34175736e1bd0e3a88845ed3add0823094f1c75b96719e19a778",
-      "bytes": 381008
+      "sha256": "aff21d1c1a1fd33aca1a4fa4879775b9446d4ce8d14a8eee7b86cbde6a9b919c",
+      "bytes": 381223
     },
     "spec/schemas/evento.schema.json": {
       "sha256": "8b992aacbcf59cc023efab3956871ac924d146608703ce5b8c96a1c9e730c502",
