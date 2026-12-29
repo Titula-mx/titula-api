@@ -73,8 +73,8 @@
       "required": ["tipo", "id"],
       "properties": {
         "tipo": {
-          "enum": ["emisor", "firmante", "tenedor", "titula", "psc"],
-          "description": "Quién provocó el evento. 'titula' sólo para eventos técnicos (constancias, resellados, anclajes)."
+          "enum": ["emisor", "firmante", "tenedor", "procurador", "acreedor_prendario", "titula", "psc"],
+          "description": "Quién provocó el evento, y con qué carácter. 'procurador' y 'acreedor_prendario' existen desde ADR-132. 'titula' sólo para eventos técnicos (constancias, resellados, anclajes)."
         },
         "id": { "type": "string" },
         "cliente_api": {

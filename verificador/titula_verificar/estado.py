@@ -247,8 +247,9 @@ def puede(accion: str, cliente_id: str, calc: dict) -> bool:
     c = calc["_control"]
     if accion in ("endosar", "cancelar"):
         return cliente_id == c["tenedor"]
+    # ADR-132: quien ya lo endosó no dispone de él, aunque lo haya emitido. El emisor sólo cuenta si el tenedor no tiene cuenta.
     if accion == "avalar":
-        return cliente_id in {c["tenedor"], c["emisor"]} - {None}
-    if accion == "pagar":
-        return cliente_id in ({c["tenedor"], c["emisor"]} | c["procuradores"]) - {None}
+        return cliente_id == (c["tenedor"] or c["emisor"])
+    if accion == "pagar":  # quien lo puede exhibir para cobrarlo (arts. 17, 35 y 36 LGTOC)
+        return conserva_original(cliente_id, calc)
     raise ValueError(accion)

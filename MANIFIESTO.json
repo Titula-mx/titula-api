@@ -1,6 +1,6 @@
 {
   "formato": "titula.paquete-publico/1",
-  "commit_titula_core": "72a93d6aea383d8e4bd0938feb91616708ee3fb1",
+  "commit_titula_core": "0fcb34a98e164e1dba3c5a28e416afcb2f93412d",
   "version_api": "0.1.0",
   "archivos": {
     ".github/workflows/comprobar.yml": {
@@ -24,8 +24,8 @@
       "bytes": 3136
     },
     "clientes/GUIA.md": {
-      "sha256": "3705bba2b23da7dab7497464507d33f3c99f8b6e840343992ee99867f60925d8",
-      "bytes": 28403
+      "sha256": "8fa9a0a5ea62746cad468cc2f066c024455301567418f12a2a1889be8b22bbf9",
+      "bytes": 28636
     },
     "clientes/js/LEEME.md": {
       "sha256": "d86759be44d3b9ca4a729651104f37c75057d18aad50fc8580a8415986fcaf8f",
@@ -48,8 +48,8 @@
       "bytes": 2754
     },
     "spec/decisiones.md": {
-      "sha256": "6fde8f9765c9435b3d992ef2ac4a2942f493939fa3fa51c585662a941d487835",
-      "bytes": 43955
+      "sha256": "9bdcbbefa1e899591452ea57d46ae370906ef282a9691d47ca90c3781eea8689",
+      "bytes": 45116
     },
     "spec/ejemplos/eventos-ejemplo.json": {
       "sha256": "fd429180f69a1e438b288f8782102cf7e42c5da21295103057ece471407229d1",
@@ -64,8 +64,8 @@
       "bytes": 981
     },
     "spec/eventos.md": {
-      "sha256": "547dc2deb4085930585f36da7e00618a3f53a8dba78c1bebc7fd5f7b7870c536",
-      "bytes": 20560
+      "sha256": "314d98a1db5efece87fdcd3ae245b965084aa180cbcf9b7550140a2072914b2b",
+      "bytes": 21233
     },
     "spec/firma.md": {
       "sha256": "0efd34ca8c4c7ad6924e3768bdd626ead55941121a42abaacddddae9583e213e",
@@ -76,12 +76,12 @@
       "bytes": 5366
     },
     "spec/openapi.yaml": {
-      "sha256": "6526ce2155c2af2dc26cc1a7c4eb389721e72b120d3f185fdb69877b69d98e64",
-      "bytes": 309821
+      "sha256": "1d851f4548600b553dafebff878f16761df9e776171c0d9561ac184252bd985b",
+      "bytes": 311102
     },
     "spec/schemas/evento.schema.json": {
-      "sha256": "56a402c001c0d988ba8fb3f02d0a4edd9ed25b204d2a2675c844c23b5252e2c7",
-      "bytes": 5462
+      "sha256": "8b992aacbcf59cc023efab3956871ac924d146608703ce5b8c96a1c9e730c502",
+      "bytes": 5579
     },
     "spec/schemas/lote.schema.json": {
       "sha256": "26e81754d9ff7a232d64af8ebdf2c5efe6b82cee425d52cb594dda6aa15170c2",
@@ -128,8 +128,8 @@
       "bytes": 1324
     },
     "verificador/titula_verificar/estado.py": {
-      "sha256": "a4f49173dabd6654fedc163326bc57b43c3f64a751d6a0f138b450149202c7de",
-      "bytes": 14122
+      "sha256": "8b3ef6366325fbe5f87d08577408d2017dae669fcba1c02515e077f3bd4afa99",
+      "bytes": 14276
     }
   }
 }

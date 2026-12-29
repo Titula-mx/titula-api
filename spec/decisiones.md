@@ -318,3 +318,9 @@ Cuando se registra un endoso a nombre de una organización que tiene bóveda, Ti
 
 ## ADR-129 · Las empresas que endosan ya no verifican su identidad
 Si el pagaré se emitió con una plantilla A1, el deudor y el aval verifican su identidad antes de firmar. A una empresa que lo endosa, libera su garantía o quita un encargo de cobro ya no se le pide: sólo puede firmar con su e.firma. Por eso esos pagarés ya van en `crearLoteEndoso` y `crearLoteLiberacion`. Una persona física sí la verifica, porque puede firmar sin e.firma. Para pedirla de todos modos, manda `verificar_identidad: true` en la liga o enciende la política de la organización.
+
+## ADR-132 · Los pagos los registra quien puede cobrar, no quien ya endosó
+`registrarPago` lo puede llamar el tenedor, quien tiene el pagaré en garantía o quien lo cobra en procuración. Quien ya lo endosó en propiedad recibe 403, aunque lo haya emitido, y tampoco puede pedir avales; sigue viendo el estado y los pagos. Si tu empresa va a seguir administrando el cobro después de endosar, por ejemplo en una bursatilización, el nuevo tenedor te lo encarga con `endosarTitulo` en procuración, uno por uno o en lote, y te lo quita con `cancelarProcuracion`. En `pago.registrado`, `actor.tipo` dice con qué carácter se registró: `tenedor`, `acreedor_prendario`, `procurador` o `emisor`. Antes decía siempre `emisor`.
+
+## ADR-133 · Quién firmó por cada empresa
+En un aval, un endoso, una liberación o una cancelación que firma una empresa, `firma.registrada` trae `representante.nombre` si al pedirlo dijiste quién firma por ella. La consulta judicial agrega `firmas`: todas las del título, también las de avales y endosos posteriores, con `quien_firmo`. En `registrarPago`, una `fecha_valor` anterior a la fecha de suscripción responde 422.
