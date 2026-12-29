@@ -62,6 +62,7 @@ def calcular(eventos: list[dict], hoy: dt.date | None = None) -> dict:
     # ADR-039: solicitud de cancelación por resolución judicial que espera revisión jurídica.
     cancelacion_pendiente = None
     pagado_el = None
+    firmo: dict[str, dict] = {}  # ADR-138: la firma de cada acto posterior, por su operación
     entregas: list[dict] = []  # ADR-121: qué cuenta lo entregó y en qué evento
 
     def terminar(endosos: list[dict], clase: str, e: dict, **mas) -> None:
@@ -73,6 +74,8 @@ def calcular(eventos: list[dict], hoy: dt.date | None = None) -> dict:
     for e in eventos[1:]:
         t, d = e["tipo"], e["datos"]
         if t == "firma.registrada":
+            if d.get("operacion_id"):
+                firmo[d["operacion_id"]] = d
             if d["firmante_id"] in firmas:
                 # En una plantilla A1 cada quien firma con el certificado de la sesión (A1) o con su e.firma (A2).
                 firmas[d["firmante_id"]].update(estado="firmada", firmada_en=e["ocurrido_en"],
@@ -106,10 +109,11 @@ def calcular(eventos: list[dict], hoy: dt.date | None = None) -> dict:
                 "numero": len(circulacion["endosos"]) + 1, "operacion_id": d["operacion_id"],
                 "clase": d["clase"], "endosante": d["endosante"], "endosatario": d["endosatario"],
                 "sin_responsabilidad": d["sin_responsabilidad"], "fecha": e["ocurrido_en"],
-                "espacio": d["espacio"] if d.get("en_titulo") else None, "procuracion_de": d.get("procuracion_de"), "termino": None}
+                "espacio": d["espacio"] if d.get("en_titulo") else None, "procuracion_de": d.get("procuracion_de"),
+                "firmo": _quien_firmo(d["endosante"], firmo.get(d["operacion_id"])), "termino": None}
             circulacion["endosos"].append(endoso)
             if d["clase"] == "propiedad":
-                entregas.append({"cliente": tenedor_cliente, "secuencia": e["secuencia"]})
+                entregas.append({"cliente": tenedor_cliente, "secuencia": e["secuencia"], "operacion_id": d["operacion_id"], "persona": d["endosante"]})
                 tenedor = d["endosatario"]
                 tenedor_cliente = d.get("endosatario_cliente_id")
                 terminar([x["endoso"] for x in procuraciones], "endoso_en_propiedad", e, por=d["endosante"], operacion_id=d["operacion_id"])
@@ -127,7 +131,7 @@ def calcular(eventos: list[dict], hoy: dt.date | None = None) -> dict:
             operaciones_registradas.add(d["operacion_id"])
             terminar([x for x in circulacion["endosos"] if x["operacion_id"] == d["endoso_operacion_id"]], "liberado", e,
                      motivo=d["motivo"], por=d["acreedor"], operacion_id=d["operacion_id"])
-            entregas.append({"cliente": garantia_cliente, "secuencia": e["secuencia"]})
+            entregas.append({"cliente": garantia_cliente, "secuencia": e["secuencia"], "operacion_id": d["operacion_id"], "persona": d["acreedor"]})
             circulacion["en_garantia"], circulacion["acreedor_prendario"], garantia_cliente = False, None, None
         elif t == "procuracion.cancelada":  # ADR-124: con ella terminan las que salieron de esa
             if d.get("en_titulo"):
@@ -143,7 +147,10 @@ def calcular(eventos: list[dict], hoy: dt.date | None = None) -> dict:
                 claves_rastreo.add(d["clave_rastreo"])
             circulacion["pagos"].append({
                 "importe": d["importe"], "fecha_valor": d["fecha_valor"], "medio": d["medio"],
-                "clave_rastreo": d.get("clave_rastreo"), "saldo_despues": d["saldo_despues"]})
+                "clave_rastreo": d.get("clave_rastreo"), "saldo_despues": d["saldo_despues"],
+                # ADR-134: a qué cuenta llegó, quién lo registró y, si otro lo avisó, quién. Los de antes no lo dicen todo.
+                "cuenta": d.get("cuenta"), "avisado_por": d.get("avisado_por"), "recibido_por": d.get("recibido_por"),
+                "registrado_por": _quien_registro(e["actor"], tenedor, circulacion["acreedor_prendario"], procuraciones)})
         elif t == "titulo.pagado":
             estado, pagado_el = "pagado", d.get("fecha")
         elif t == "cancelacion.solicitada":
@@ -215,6 +222,21 @@ def calcular(eventos: list[dict], hoy: dt.date | None = None) -> dict:
             "entregas": entregas,
         },
     }
+
+
+def _quien_firmo(endosante: dict, firma: dict | None) -> dict | None:
+    """ADR-138: la persona que firmó por la empresa que endosa y si sus facultades se revisaron. Una persona física firma por sí misma."""
+    if endosante.get("tipo") != "moral" or firma is None:
+        return None
+    return {"nombre": (firma.get("representante") or {}).get("nombre"), "facultades_revisadas": "representacion" in firma}
+
+
+def _quien_registro(actor: dict, tenedor: dict | None, acreedor: dict | None, procuraciones: list[dict]) -> dict | None:
+    """Con qué carácter registró el pago, y a nombre de quién, como estaban las cosas ese día."""
+    persona = {"tenedor": tenedor, "acreedor_prendario": acreedor}.get(actor["tipo"])
+    if actor["tipo"] == "procurador":
+        persona = next((x["endoso"]["endosatario"] for x in reversed(procuraciones) if x["cliente"] == actor["id"]), None)
+    return None if persona is None else {"caracter": actor["tipo"], "nombre": persona["nombre"]}
 
 
 def puede_ver(cliente_id: str, calc: dict) -> bool:

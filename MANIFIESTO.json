@@ -1,6 +1,6 @@
 {
   "formato": "titula.paquete-publico/1",
-  "commit_titula_core": "0fcb34a98e164e1dba3c5a28e416afcb2f93412d",
+  "commit_titula_core": "8ed183875d1fe4af55a147827fbd796dc0b6cee4",
   "version_api": "0.1.0",
   "archivos": {
     ".github/workflows/comprobar.yml": {
@@ -24,16 +24,16 @@
       "bytes": 3136
     },
     "clientes/GUIA.md": {
-      "sha256": "8fa9a0a5ea62746cad468cc2f066c024455301567418f12a2a1889be8b22bbf9",
-      "bytes": 28636
+      "sha256": "a7973c4e3aff1f01185cc52b939d431bd468b9b30e97ac33228761a53fe2479f",
+      "bytes": 30443
     },
     "clientes/js/LEEME.md": {
       "sha256": "d86759be44d3b9ca4a729651104f37c75057d18aad50fc8580a8415986fcaf8f",
       "bytes": 4766
     },
     "clientes/js/titula.mjs": {
-      "sha256": "5eef3b286e58aac31fb6e41ac138e7b6950adfc485aac926a27cb2afb03858ec",
-      "bytes": 51747
+      "sha256": "5bb10e5a4b96f59b8bd91ebb355b6618daa73aa918b75380ab40f9a8ae83b716",
+      "bytes": 53635
     },
     "herramientas/token_zitadel.py": {
       "sha256": "a6f411b9da28543a8a32475c5f052347ef735f6a16bfa8cad258418e48827cbf",
@@ -48,8 +48,8 @@
       "bytes": 2754
     },
     "spec/decisiones.md": {
-      "sha256": "9bdcbbefa1e899591452ea57d46ae370906ef282a9691d47ca90c3781eea8689",
-      "bytes": 45116
+      "sha256": "b2ec6494ccad70ac23d7ff2c81fd3720b888c9d1bebef707c2c91aada1540d4b",
+      "bytes": 47863
     },
     "spec/ejemplos/eventos-ejemplo.json": {
       "sha256": "fd429180f69a1e438b288f8782102cf7e42c5da21295103057ece471407229d1",
@@ -64,8 +64,8 @@
       "bytes": 981
     },
     "spec/eventos.md": {
-      "sha256": "314d98a1db5efece87fdcd3ae245b965084aa180cbcf9b7550140a2072914b2b",
-      "bytes": 21233
+      "sha256": "860a894ee8a2367a33ce4e9656d81d033b563e2ffe0f3d1d26eaffaab83a712e",
+      "bytes": 21497
     },
     "spec/firma.md": {
       "sha256": "0efd34ca8c4c7ad6924e3768bdd626ead55941121a42abaacddddae9583e213e",
@@ -76,8 +76,8 @@
       "bytes": 5366
     },
     "spec/openapi.yaml": {
-      "sha256": "1d851f4548600b553dafebff878f16761df9e776171c0d9561ac184252bd985b",
-      "bytes": 311102
+      "sha256": "f1eafdf15ac45cc504f629fabe67e75b3efeea7c20ef843eec2f5e2175a7bb14",
+      "bytes": 337150
     },
     "spec/schemas/evento.schema.json": {
       "sha256": "8b992aacbcf59cc023efab3956871ac924d146608703ce5b8c96a1c9e730c502",
@@ -128,8 +128,8 @@
       "bytes": 1324
     },
     "verificador/titula_verificar/estado.py": {
-      "sha256": "8b3ef6366325fbe5f87d08577408d2017dae669fcba1c02515e077f3bd4afa99",
-      "bytes": 14276
+      "sha256": "98ae6cc38d5a1f62da15f1901f267847105445e077178edf1196cab25594d58b",
+      "bytes": 16018
     }
   }
 }
