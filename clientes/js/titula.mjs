@@ -188,6 +188,8 @@ export const OPERACIONES = Object.freeze({
   obtenerConsumo: op("GET", "/v1/organizacion/consumo"),
   obtenerDetalleConsumo: op("GET", "/v1/organizacion/consumo/detalle"),
   listarPlanes: op("GET", "/v1/planes"),
+  listarComplementos: op("GET", "/v1/organizacion/complementos"),
+  cambiarComplemento: op("PUT", "/v1/organizacion/complementos/{complemento}"),
   ponerTopeGasto: op("PUT", "/v1/organizacion/tope-gasto"),
   obtenerMarca: op("GET", "/v1/organizacion/marca"),
   obtenerOferta: op("GET", "/v1/contratacion/oferta", { publica: true }),
@@ -453,6 +455,8 @@ export class ErrorUso extends Error {
  * @property {Operacion} obtenerConsumo  Lo usado en un mes y lo que se cobra aparte (ADR-096).
  * @property {Operacion} obtenerDetalleConsumo  El consumo del mes, folio por folio (ADR-096).
  * @property {Operacion} listarPlanes  Planes y paquetes en venta (ADR-096).
+ * @property {Operacion} listarComplementos  Lo que se puede agregar a tu plan (ADR-143).
+ * @property {Operacion} cambiarComplemento  Sólo personas con organizacion:administrar (ADR-143).
  * @property {Operacion} ponerTopeGasto  Sólo personas con organizacion:administrar (ADR-096).
  * @property {Operacion} obtenerOferta  Pública: los planes para quien no es cliente (ADR-098).
  * @property {Operacion} crearContratacion  Pública. El `token` sólo viene aquí (ADR-098).

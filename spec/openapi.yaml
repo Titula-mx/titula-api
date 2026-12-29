@@ -3872,7 +3872,7 @@ paths:
                     items:
                       type: object
                       required: [plan, nombre, precio_mensual, titulos, titulo_adicional, identidad, endoso_o_aval,
-                                 personas, plantillas, marca, api]
+                                 personas, plantillas, marca, api, lote, relacion, administracion]
                       properties:
                         plan: { type: string }
                         nombre: { type: string }
@@ -3885,6 +3885,9 @@ paths:
                         plantillas: { type: [integer, 'null'] }
                         marca: { type: boolean }
                         api: { type: boolean }
+                        lote: { type: integer, minimum: 1, maximum: 200, description: 'Pagarés por firma al endosar o dar el cobro (ADR-143). 1 es de uno en uno.' }
+                        relacion: { type: boolean, description: 'La relación de lo que recibiste, la de una fecha anterior y compartirla.' }
+                        administracion: { type: [integer, 'null'], description: Pagarés que le cobran otros y cuya administración ya cubre el plan. }
                   paquetes:
                     type: array
                     items:
@@ -3895,6 +3898,71 @@ paths:
                         precio_unitario: { type: string }
                         precio: { type: string }
                   vigencia_paquete_meses: { type: integer, minimum: 1 }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/organizacion/complementos:
+    get:
+      tags: [Organización]
+      operationId: listarComplementos
+      summary: Lo que se puede agregar a tu plan, y lo que ya tienes
+      description: |
+        ADR-143. Hoy hay uno, `administracion`: límites, cobrado contra depositado, suplente, quien revise, reportes y dar el
+        cobro de hasta 200 pagarés en una firma. `datos` llega vacío donde todavía no se ofrece. Lo contrata el dueño de los pagarés que otro cobra, con cualquier plan o con su
+        bóveda sin costo. Ver quién cobra, quitarle el cobro y dárselo a otro, de uno en uno, no lo necesita. Se agrega con `comprar`.
+      security:
+        - oauth2: [titulos:leer]
+      responses:
+        '200':
+          description: Complementos. Los precios van en pesos, sin IVA.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [moneda, propuesta, datos]
+                properties:
+                  moneda: { const: MXN }
+                  propuesta: { type: boolean }
+                  datos:
+                    type: array
+                    items: { $ref: '#/components/schemas/Complemento' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/organizacion/complementos/{complemento}:
+    put:
+      tags: [Organización]
+      operationId: cambiarComplemento
+      x-solo-persona: true
+      x-autenticacion-reciente: true
+      summary: Quitar un complemento al terminar el mes, o dejarlo
+      description: |
+        ADR-143. Con `seguir: false` vale hasta que termina el mes. Antes de esa fecha, `seguir: true` lo deja. Al quitarlo, tus
+        límites dejan de avisar y ya no entran reportes; los que tienes se quedan, y a quien te cobra no se le mueve nada.
+      security:
+        - oauth2: [organizacion:administrar]
+      parameters:
+        - name: complemento
+          in: path
+          required: true
+          schema: { enum: [administracion] }
+        - $ref: '#/components/parameters/TokenIdentidad'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [seguir]
+              properties:
+                seguir: { type: boolean }
+      responses:
+        '200':
+          description: Cómo quedó.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Complemento' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/NoProcesable' }
         default: { $ref: '#/components/responses/Error' }
 
   /v1/organizacion/tope-gasto:
@@ -4374,7 +4442,8 @@ paths:
       summary: Cuánto endosaste a cada quien
       description: |
         ADR-122. Por endosatario, del que tiene más por cobrar al que menos. Los saldos son de los vigentes y vencidos, por
-        moneda. Con `relacion=recibidos`, por quién te los endosó, en `endosantes` (ADR-137).
+        moneda. Con `relacion=recibidos`, por quién te los endosó, en `endosantes` (ADR-137). `recibidos` y `corte` piden un
+        plan desde Profesional o el complemento de administración (ADR-143); sin ellos, 403 con `type` terminado en `plan`.
       security:
         - oauth2: [titulos:leer]
       parameters:
@@ -5045,10 +5114,12 @@ paths:
       operationId: comprar
       x-solo-persona: true
       x-autenticacion-reciente: true
-      summary: Comprar un paquete de títulos o subir de plan
+      summary: Comprar un paquete de títulos, subir de plan o agregar un complemento
       description: |
         ADR-098. Sólo una persona. Manda a la persona a `url_pago`. Lo comprado se entrega cuando la pasarela confirma. Al
-        subir de plan se paga la diferencia del mes y los títulos incluidos del plan nuevo valen desde ese momento.
+        subir de plan se paga la diferencia del mes y los títulos incluidos del plan nuevo valen desde ese momento. Un
+        complemento (ADR-143) se paga por lo que queda del mes; lo puede agregar también quien tiene su bóveda sin plan. El
+        importe lo da antes `listarComplementos`, en `al_agregar`.
       security:
         - oauth2: [organizacion:administrar]
       parameters:
@@ -5063,9 +5134,10 @@ paths:
               additionalProperties: false
               required: [concepto, metodo]
               properties:
-                concepto: { enum: [paquete, plan] }
+                concepto: { enum: [paquete, plan, complemento] }
                 titulos: { type: integer, description: Con `paquete`. Uno de los de `listarPlanes`. }
                 plan: { enum: [inicio, profesional, institucional] }
+                complemento: { enum: [administracion], description: Con `complemento`. }
                 metodo: { enum: [spei, tarjeta] }
       responses:
         '201':
@@ -5842,6 +5914,43 @@ components:
       description: '`cerca` desde 80% del límite, `alcanzado` al llegar; null si falta más o no hay límite.'
       enum: [cerca, alcanzado, null]
 
+    Complemento:
+      type: object
+      required: [complemento, nombre, activo, como, desde, hasta, pagares, incluidos, tramos, mensual, al_agregar]
+      properties:
+        complemento: { enum: [administracion] }
+        nombre: { type: string }
+        activo: { type: boolean }
+        como:
+          enum: [complemento, plan, sin_tope, null]
+          description: |
+            Por qué lo tienes. `plan`: tu plan cubre hasta `incluidos`. `sin_tope`: tu organización no tiene límites, como en el
+            sandbox sin plan. Null si no lo tienes.
+        desde: { type: [string, 'null'], format: date-time, description: Cuándo lo agregaste. }
+        hasta: { type: [string, 'null'], format: date-time, description: Si pediste quitarlo, cuándo termina. }
+        pagares: { type: integer, minimum: 0, description: Los que hoy te cobran otros por encargo tuyo. }
+        incluidos: { type: [integer, 'null'], description: Los que ya cubre tu plan. Null es sin límite. }
+        tramos:
+          type: array
+          items:
+            type: object
+            required: [hasta, precio]
+            properties:
+              hasta: { type: integer, minimum: 1 }
+              precio: { type: string, description: Al mes. }
+        mensual:
+          type: string
+          description: |
+            Un mes completo con los pagarés de hoy, descontando lo que cubre tu plan. Cada mes se cobra el tramo que toca por los
+            que te cobraban al empezar; si no te cobran ninguno, no se cobra.
+        al_agregar:
+          type: [object, 'null']
+          description: Lo que se paga hoy por agregarlo. Null si no hace falta o ya lo tienes.
+          required: [importe, dias]
+          properties:
+            importe: { type: string }
+            dias: { type: integer, minimum: 1, maximum: 31, description: Los que quedan del mes, contando hoy. }
+
     PlanOrganizacion:
       type: object
       required: [plan, nombre, estado, desde, incluye]
@@ -5854,13 +5963,16 @@ components:
         desde: { type: [string, 'null'], format: date-time }
         incluye:
           type: [object, 'null']
-          required: [titulos, personas, plantillas, marca, api]
+          required: [titulos, personas, plantillas, marca, api, lote, relacion, administracion]
           properties:
             titulos: { type: [integer, 'null'], description: Títulos al mes. }
             personas: { type: [integer, 'null'] }
             plantillas: { type: [integer, 'null'] }
             marca: { type: boolean }
             api: { type: boolean }
+            lote: { type: integer, minimum: 1, maximum: 200, description: 'Pagarés por firma al endosar o dar el cobro (ADR-143). 1 es de uno en uno.' }
+            relacion: { type: boolean, description: 'La relación de lo que recibiste, la de una fecha anterior y compartirla.' }
+            administracion: { type: [integer, 'null'], description: Pagarés que le cobran otros y cuya administración ya cubre el plan. }
 
     Importes:
       type: object
@@ -5873,12 +5985,13 @@ components:
 
     Cobro:
       type: object
-      required: [id, concepto, plan, titulos, metodo, estado, pasarela, importes, url_pago, creado_en, resuelto_en]
+      required: [id, concepto, plan, titulos, complemento, metodo, estado, pasarela, importes, url_pago, creado_en, resuelto_en]
       properties:
         id: { type: string }
-        concepto: { enum: [contratacion, paquete, plan] }
+        concepto: { enum: [contratacion, paquete, plan, complemento] }
         plan: { type: [string, 'null'] }
         titulos: { type: [integer, 'null'] }
+        complemento: { enum: [administracion, null] }
         metodo: { enum: [spei, tarjeta] }
         estado: { enum: [pendiente, pagado, rechazado, sustituido] }
         pasarela: { type: string, description: En el sandbox es `simulada` y no mueve dinero. }
@@ -6104,7 +6217,7 @@ components:
             por_cobrar: { $ref: '#/components/schemas/SaldosPorMoneda' }
     CarteraEncargada:
       type: object
-      required: [id, tu_papel, dueno, administrador, de, vigente, desde, titulos, por_cobrar, cobrado, medidas, limites, pasados, suplente, revisores]
+      required: [id, tu_papel, dueno, administrador, de, vigente, desde, titulos, por_cobrar, administracion, cobrado, medidas, limites, pasados, suplente, revisores]
       properties:
         id: { type: string, pattern: '^ce_[0-9A-HJKMNP-TV-Z]{26}$' }
         tu_papel: { $ref: '#/components/schemas/PapelEnCartera' }
@@ -6115,6 +6228,11 @@ components:
         desde: { type: string, format: date, description: El encargo más viejo de los que siguen. }
         titulos: { type: integer, minimum: 0 }
         por_cobrar: { $ref: '#/components/schemas/SaldosPorMoneda' }
+        administracion:
+          type: boolean
+          description: |
+            Si el dueño lleva su administración en Titula: por su plan o con el complemento (ADR-143). Sin ella, lo de abajo va
+            en null y sólo se ve quién cobra, cuántos son y cuánto suman.
         cobrado:
           description: Lo que anotó quien cobra en el mes en curso. Null para el suplente.
           oneOf:
@@ -6596,7 +6714,7 @@ components:
 
     RevisionLote:
       type: object
-      required: [pueden, no_pueden, totales, costo]
+      required: [pueden, no_pueden, totales, por_firma, costo]
       properties:
         pueden:
           type: array
@@ -6611,6 +6729,10 @@ components:
               motivo: { $ref: '#/components/schemas/MotivoFueraDeLote' }
               detalle: { type: string }
         totales: { $ref: '#/components/schemas/TotalesLote' }
+        por_firma:
+          type: integer
+          minimum: 1
+          description: Cuántos caben en una firma con tu plan (ADR-143). Si pueden ir más, arma varios lotes.
         costo:
           description: Lo que cuestan los que pueden, según tu plan, en pesos. Null si tu organización no tiene plan.
           oneOf:
@@ -6832,7 +6954,7 @@ components:
     ConsumoOrganizacion:
       type: object
       required: [mes, moneda, plan, precio_mensual, titulos, identidades_verificadas, endosos_y_avales, cargos, total_cargos,
-                 tope_gasto, paquetes]
+                 complementos, total_complementos, tope_gasto, paquetes]
       properties:
         mes: { type: string }
         moneda: { const: MXN }
@@ -6863,6 +6985,19 @@ components:
               precio_unitario: { type: string }
               importe: { type: string }
         total_cargos: { type: string }
+        complementos:
+          type: array
+          description: Lo que se cobra en el mes por lo que agregaste a tu plan (ADR-143). No va en `cargos`.
+          items:
+            type: object
+            required: [complemento, pagares, hasta, desde, importe]
+            properties:
+              complemento: { enum: [administracion] }
+              pagares: { type: integer, minimum: 0, description: Los que te cobraban otros al empezar el mes o al agregarlo. }
+              hasta: { type: integer, minimum: 1, description: El tramo que les toca. }
+              desde: { type: string, format: date }
+              importe: { type: string }
+        total_complementos: { type: string }
         tope_gasto: { $ref: '#/components/schemas/TopeGasto' }
         paquetes:
           type: array

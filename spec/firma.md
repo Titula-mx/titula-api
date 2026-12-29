@@ -4,7 +4,7 @@ El firmante abre la liga de un solo uso (`/firma/abrir#<secreto>`) que entrega `
 
 | Paso | Dónde | Qué viaja |
 |---|---|---|
-| 0. Si la sesión pide verificar identidad (ADR-019): `POST /firma/{token}/identidad` abre la sesión del proveedor y el firmante va a su página (INE, prueba de vida); al volver, Titula consulta el resultado al proveedor | navegador ↔ proveedor; Titula ↔ proveedor | fotos y video sólo al proveedor; a Titula, el resultado |
+| 0. Si la sesión pide verificar identidad (ADR-019): `POST /firma/{token}/identidad` abre la sesión del proveedor y el firmante va a su página (INE, prueba de vida); al volver, Titula consulta el resultado al proveedor | navegador ↔ proveedor; Titula ↔ proveedor | fotos y video sólo al proveedor; a Titula, el resultado y el reporte del proveedor, que puede traer la imagen de la INE y del rostro y se guarda cifrado (ADR-140) |
 | 1. El firmante elige su .cer y su .key y escribe la contraseña | navegador | nada |
 | 2. Se descifra la llave (PKCS#8 cifrado) y se comprueba que corresponda al certificado | navegador | nada |
 | 3. `POST /firma/{token}/preparar` con el .cer | navegador → Titula | certificado público |
