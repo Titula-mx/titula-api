@@ -3909,8 +3909,16 @@ paths:
         ADR-143. Hoy hay uno, `administracion`: límites, cobrado contra depositado, suplente, quien revise, reportes y dar el
         cobro de hasta 200 pagarés en una firma. `datos` llega vacío donde todavía no se ofrece. Lo contrata el dueño de los pagarés que otro cobra, con cualquier plan o con su
         bóveda sin costo. Ver quién cobra, quitarle el cobro y dárselo a otro, de uno en uno, no lo necesita. Se agrega con `comprar`.
+
+        ADR-144: cada mes se cobra por el máximo de pagarés que otros te cobraron a la vez. Antes de dar el cobro de más, pregunta
+        con `mas` cuánto sube el mes: `con_mas` lo dice, y cuántos caben sin que suba.
       security:
         - oauth2: [titulos:leer]
+      parameters:
+        - name: mas
+          in: query
+          description: Cuántos pagarés más piensas dar a cobrar.
+          schema: { type: integer, minimum: 1, maximum: 2000 }
       responses:
         '200':
           description: Complementos. Los precios van en pesos, sin IVA.
@@ -5916,7 +5924,7 @@ components:
 
     Complemento:
       type: object
-      required: [complemento, nombre, activo, como, desde, hasta, pagares, incluidos, tramos, mensual, al_agregar]
+      required: [complemento, nombre, activo, como, desde, hasta, pagares, incluidos, tramos, mensual, al_agregar, con_mas]
       properties:
         complemento: { enum: [administracion] }
         nombre: { type: string }
@@ -5941,8 +5949,8 @@ components:
         mensual:
           type: string
           description: |
-            Un mes completo con los pagarés de hoy, descontando lo que cubre tu plan. Cada mes se cobra el tramo que toca por los
-            que te cobraban al empezar; si no te cobran ninguno, no se cobra.
+            Un mes completo con los pagarés de hoy, descontando lo que cubre tu plan. Cada mes se cobra el tramo del máximo que te
+            cobraron a la vez (ADR-144); si no te cobraron ninguno, no se cobra.
         al_agregar:
           type: [object, 'null']
           description: Lo que se paga hoy por agregarlo. Null si no hace falta o ya lo tienes.
@@ -5950,6 +5958,16 @@ components:
           properties:
             importe: { type: string }
             dias: { type: integer, minimum: 1, maximum: 31, description: Los que quedan del mes, contando hoy. }
+        con_mas:
+          type: [object, 'null']
+          description: Qué pasa este mes si das el cobro de `mas` pagarés. Null si no lo preguntas o si no pagas el complemento.
+          required: [pagares, hasta, importe, sube, caben]
+          properties:
+            pagares: { type: integer, minimum: 1, description: Los que te cobrarían. }
+            hasta: { type: integer, minimum: 1, description: El tramo que les toca. }
+            importe: { type: string, description: Lo que se cobraría por el mes. }
+            sube: { type: string, description: 'Cuánto más que hoy. La diferencia va en la siguiente mensualidad.' }
+            caben: { type: integer, minimum: 0, description: Cuántos más puedes dar sin que el mes suba. }
 
     PlanOrganizacion:
       type: object
@@ -6990,13 +7008,15 @@ components:
           description: Lo que se cobra en el mes por lo que agregaste a tu plan (ADR-143). No va en `cargos`.
           items:
             type: object
-            required: [complemento, pagares, hasta, desde, importe]
+            required: [complemento, pagares, maximo_en, hasta, desde, al_empezar, importe]
             properties:
               complemento: { enum: [administracion] }
-              pagares: { type: integer, minimum: 0, description: Los que te cobraban otros al empezar el mes o al agregarlo. }
+              pagares: { type: integer, minimum: 0, description: El máximo que otros te cobraron a la vez en el mes (ADR-144). }
+              maximo_en: { type: [string, 'null'], format: date, description: El primer día que fueron tantos. Null si no hubo ninguno. }
               hasta: { type: integer, minimum: 1, description: El tramo que les toca. }
               desde: { type: string, format: date }
-              importe: { type: string }
+              al_empezar: { type: string, description: 'Lo que tocaba al empezar el mes, o lo que pagaste al agregarlo.' }
+              importe: { type: string, description: 'Lo que se cobra por el mes. Lo que pasa de `al_empezar` va en la siguiente mensualidad.' }
         total_complementos: { type: string }
         tope_gasto: { $ref: '#/components/schemas/TopeGasto' }
         paquetes:
