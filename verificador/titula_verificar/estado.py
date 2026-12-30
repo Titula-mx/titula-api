@@ -21,6 +21,17 @@ def huella_de_cierre(folio: str, hash_titulo: dict, hash_evento: dict) -> dict:
                               "evento_cancelacion": hash_evento})
 
 
+def a_capital(pago: dict) -> Decimal:
+    """Cuánto bajó la Suma Principal: lo que dijo quien lo registró o, si no lo dijo, todo el pago (ADR-147)."""
+    return Decimal((pago.get("a_capital") or pago["importe"])["monto"])
+
+
+def puede_deber_intereses(titulo: dict, dia: dt.date) -> bool:
+    """El pagaré los pacta, o ya había vencido ese día: sin tasa pactada corre la legal (art. 174 LGTOC)."""
+    v = titulo["vencimiento"]
+    return bool(titulo.get("intereses")) or (v["clase"] == "dia_fijo" and dt.date.fromisoformat(v["fecha"]) < dia)
+
+
 def firmantes_requeridos(titulo: dict) -> list[dict]:
     """Firmantes pactados en la emisión, con un identificador estable por posición."""
     salida = []
@@ -54,7 +65,7 @@ def calcular(eventos: list[dict], hoy: dt.date | None = None) -> dict:
     ultimo_pdf, hash_titulo = creado["datos"]["hash_pdf"], creado["datos"]["hash_titulo"]
     espacios_ocupados = 0  # ADR-062: espacios de la hoja «Endosos y avales» ya firmados
     circulacion = {"en_garantia": False, "acreedor_prendario": None, "procuradores": [],
-                   "endosos": [], "avales_posteriores": [], "pagos": []}
+                   "endosos": [], "avales_posteriores": [], "pagos": [], "reserva_intereses": False}
     procuraciones: list[dict] = []  # las que siguen vivas, con la cuenta de quien cobra (ADR-124)
     garantia_cliente = None
     claves_rastreo: set[str] = set()
@@ -142,17 +153,18 @@ def calcular(eventos: list[dict], hoy: dt.date | None = None) -> dict:
                      por=d["cancela"], operacion_id=d["operacion_id"])
             procuraciones = [x for x in procuraciones if x["endoso"]["operacion_id"] not in ids_]
         elif t == "pago.registrado":
-            pagado += Decimal(d["importe"]["monto"])
+            pagado += a_capital(d)
+            circulacion["reserva_intereses"] = bool(d.get("reserva_intereses"))  # ADR-147
             if d.get("clave_rastreo"):
                 claves_rastreo.add(d["clave_rastreo"])
             circulacion["pagos"].append({
                 "importe": d["importe"], "fecha_valor": d["fecha_valor"], "medio": d["medio"],
-                "clave_rastreo": d.get("clave_rastreo"), "saldo_despues": d["saldo_despues"],
+                "clave_rastreo": d.get("clave_rastreo"), "a_capital": d.get("a_capital"), "saldo_despues": d["saldo_despues"],
                 # ADR-134: a qué cuenta llegó, quién lo registró y, si otro lo avisó, quién. Los de antes no lo dicen todo.
                 "cuenta": d.get("cuenta"), "avisado_por": d.get("avisado_por"), "recibido_por": d.get("recibido_por"),
                 "registrado_por": _quien_registro(e["actor"], tenedor, circulacion["acreedor_prendario"], procuraciones)})
         elif t == "titulo.pagado":
-            estado, pagado_el = "pagado", d.get("fecha")
+            estado, pagado_el, circulacion["reserva_intereses"] = "pagado", d.get("fecha"), False
         elif t == "cancelacion.solicitada":
             cancelacion_pendiente = {
                 "evento_id": e["id"], "solicitada_en": e["registrado_en"], "motivo": d["motivo"],
@@ -164,6 +176,9 @@ def calcular(eventos: list[dict], hoy: dt.date | None = None) -> dict:
             estado = "cancelado"
             cancelacion_pendiente = None
             clase = CLASE_DE_MOTIVO[d["motivo"]]
+            if clase == "pagado" and pagado_el is None:  # ADR-147: con el capital ya cobrado, el tenedor dice que no se debe nada más
+                pagado_el = circulacion["pagos"][-1]["fecha_valor"]
+            circulacion["reserva_intereses"] = False
             cierre = {"clase": clase, "motivo": d["motivo"], "fecha": e["ocurrido_en"],
                       "pagado_el": pagado_el if clase == "pagado" else None, "referencia": d.get("referencia"),
                       "huella": huella_de_cierre(titulo["folio"], hash_titulo, e["hash"]),
