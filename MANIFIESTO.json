@@ -1,6 +1,6 @@
 {
   "formato": "titula.paquete-publico/1",
-  "commit_titula_core": "d51e9a440e80821b050fbb9a094f893bbe02a935",
+  "commit_titula_core": "0bb4db489ef145559d09e0653644c140f814db38",
   "version_api": "0.1.0",
   "archivos": {
     ".github/workflows/comprobar.yml": {
@@ -128,8 +128,8 @@
       "bytes": 1324
     },
     "verificador/titula_verificar/estado.py": {
-      "sha256": "a989fc62e0aa58fb7d8f0a658f4544e216f5600168940ac6f34624547f112936",
-      "bytes": 17000
+      "sha256": "5bf3e8ec6fc8d0801538de7f1fa7923243e76c40ccaf54a024fdf8d1e350dc81",
+      "bytes": 17351
     }
   }
 }
