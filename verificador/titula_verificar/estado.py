@@ -26,6 +26,13 @@ def a_capital(pago: dict) -> Decimal:
     return Decimal((pago.get("a_capital") or pago["importe"])["monto"])
 
 
+def pago_con_reserva(circulacion: dict) -> dict | None:
+    """El pago con el que el capital llegó a cero y el tenedor se reservó los intereses, si la reserva sigue viva (ADR-147)."""
+    if not circulacion.get("reserva_intereses"):
+        return None
+    return next(p for p in circulacion["pagos"] if Decimal(p["saldo_despues"]["monto"]) == 0)
+
+
 def puede_deber_intereses(titulo: dict, dia: dt.date) -> bool:
     """El pagaré los pacta, o ya había vencido ese día: sin tasa pactada corre la legal (art. 174 LGTOC)."""
     v = titulo["vencimiento"]
