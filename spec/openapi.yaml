@@ -1831,9 +1831,16 @@ paths:
       summary: Registrar un pago total o parcial
       description: |
         Con SPEI, Titula valida el pago contra el CEP de Banxico usando la clave de rastreo antes de registrarlo.
-        Titula anota el pago; no calcula intereses ni lo reparte entre conceptos (ADR-145).
-        Cuando el saldo llega a cero se genera `titulo.pagado`. `fecha_valor` no puede ser futura ni anterior a la
-        fecha de suscripción (422, ADR-133).
+        Titula anota el pago; no calcula intereses ni lo reparte entre conceptos (ADR-145). `fecha_valor` no puede ser
+        futura ni anterior a la fecha de suscripción (422, ADR-133).
+
+        **A qué se fue (ADR-147).** `a_capital` es la parte que fue a la Suma Principal, según tu sistema; lo demás queda como intereses y
+        accesorios. Sin él, todo el importe baja el `saldo`. Un pago puede ser mayor que el `saldo`; `a_capital`, no.
+
+        **Cuando el capital llega a cero.** Si el pagaré no pacta intereses y no estaba vencido, queda pagado y se genera
+        `titulo.pagado`. Si los pacta, o ya había vencido, di `queda_pagado`: con `true` queda pagado; con `false` sigue vivo, con
+        `circulacion.reserva_intereses` en true, y con él puedes cobrar lo que falte. Sin decirlo responde 422 y no anota nada: recibir
+        el capital sin reservarse los intereses los extingue (art. 364 del Código de Comercio).
 
         En un SPEI basta `clave_rastreo` y `banco_emisor`: Titula lo busca en la cuenta de cobro de quien tiene el pagaré (ADR-134). Si llegó
         a la de alguien que ya lo endosó, responde 409 `otra-cuenta` con `cuenta`: pídesela con `avisarPago`, o regístralo así con
@@ -1856,6 +1863,12 @@ paths:
               required: [importe, fecha_valor, medio]
               properties:
                 importe: { $ref: './schemas/titulo-pagare.schema.json#/$defs/dinero' }
+                a_capital:
+                  description: ADR-147. Cuánto del importe fue a la Suma Principal, en la misma moneda. De cero al menor entre el importe y el `saldo`.
+                  $ref: './schemas/titulo-pagare.schema.json#/$defs/dinero'
+                queda_pagado:
+                  type: boolean
+                  description: ADR-147. Sólo cuando el capital llega a cero. `true` cierra el pagaré; `false` lo deja vivo y anota que te reservas los intereses.
                 fecha_valor: { type: string, format: date }
                 medio:
                   type: string
@@ -1947,7 +1960,8 @@ paths:
       description: |
         ADR-134. Lo manda quien recibió el dinero y ya había endosado el pagaré, aunque hoy no lo pueda consultar; o quien lo tiene, para
         pedirle que se lo pase. No registra un pago ni mueve el saldo: eso pasa cuando quien lo puede cobrar contesta con
-        `responderAvisoPago`. Los avisos abiertos de un pagaré no pueden sumar más que su saldo. Por ahora sólo existe en el sandbox.
+        `responderAvisoPago`. Los avisos abiertos de un pagaré sin intereses y sin vencer no pueden sumar más que su saldo. Por ahora sólo
+        existe en el sandbox.
       security:
         - oauth2: [titulos:pagos]
       parameters:
@@ -2065,7 +2079,7 @@ paths:
       description: |
         ADR-134. Lo contesta quien puede registrar pagos de ese pagaré. Con `recibido` en true se registra `pago.registrado`, con la fecha en
         que pagó el deudor, quién recibió el dinero y quién lo avisó. Si el aviso trae un SPEI, se valida contra Banxico; con `sin_spei` se
-        registra sin validarlo.
+        registra sin validarlo. `a_capital` y `queda_pagado` son los de `registrarPago` (ADR-147).
       security:
         - oauth2: [titulos:pagos]
       parameters:
@@ -2081,6 +2095,8 @@ paths:
               properties:
                 recibido: { type: boolean }
                 sin_spei: { type: boolean, default: false }
+                a_capital: { $ref: './schemas/titulo-pagare.schema.json#/$defs/dinero' }
+                queda_pagado: { type: boolean }
                 motivo: { type: string, maxLength: 300, description: 'Por qué no: lo lee la otra parte.' }
       responses:
         '200':
@@ -2123,7 +2139,8 @@ paths:
       x-autenticacion-reciente: true
       summary: Cancelar un título
       description: |
-        Normalmente después de `titulo.pagado`. Por acuerdo de las partes exige el convenio en `soporte` (ADR-038).
+        Normalmente después de `titulo.pagado`. Con el capital en cero y los intereses reservados (ADR-147), por `pago_total` se dice que ya
+        no debe nada. Por acuerdo de las partes exige el convenio en `soporte` (ADR-038).
         Por resolución judicial no cancela: registra una solicitud (`cancelacion.solicitada`) con la resolución en
         `soporte`, que otra persona aprueba o rechaza en `/cancelacion/revision` (ADR-039); responde 202.
         Con la doble aprobación de la organización encendida (ADR-070), lo mismo pasa con `pago_total` y
@@ -2697,7 +2714,7 @@ paths:
       summary: Subir un documento de soporte
       description: |
         ADR-038. Un PDF en base64, de hasta 10 MB: el poder de un representante, el convenio o la resolución de una
-        cancelación. Queda guardado para el cliente que lo sube y sólo ese cliente puede citarlo por su huella.
+        cancelación, o tu liquidación de lo que se debe (ADR-147). Queda guardado para el cliente que lo sube y sólo ese cliente puede citarlo por su huella.
 
         ADR-109. Responde 422 si el PDF puede hacer algo al abrirse (programas, archivos adentro, formularios que
         envían datos) o si está protegido de forma que no se puede revisar. El detalle dice qué encontró.
@@ -2853,9 +2870,9 @@ paths:
       operationId: obtenerAdeudo
       summary: Cuánto se debe de un título vencido y con qué se cuenta para demandarlo
       description: |
-        Sólo títulos vencidos y con saldo, para el tenedor, su procurador o el acreedor en garantía (ADR-081). No cambia
-        el título. Aplica los pagos en este orden: moratorios, ordinarios, comisiones (cada uno con sus impuestos) y
-        principal. Por eso el principal puede ser distinto de `saldo` del título, que resta cada pago completo. Los
+        Sólo títulos vencidos que siguen por cobrar, para el tenedor, su procurador o el acreedor en garantía (ADR-081). No cambia
+        el título. Si quien registró un pago dijo cuánto fue a capital, se respeta (ADR-147). Si no, se aplica en este orden: moratorios,
+        ordinarios, comisiones (cada uno con sus impuestos) y principal; entonces el principal puede ser distinto del `saldo`. Los
         conceptos que el pagaré no pacta van en cero. Es una referencia para el abogado: si tu sistema lleva los
         intereses, vale su cifra (ADR-145).
       security:
@@ -2876,6 +2893,11 @@ paths:
     parameters:
       - $ref: '#/components/parameters/Folio'
       - $ref: '#/components/parameters/FechaAdeudo'
+      - name: liquidacion
+        in: query
+        required: false
+        description: ADR-147. La huella SHA-256 de tu liquidación, de las que subió tu organización.
+        schema: { type: string, pattern: '^[0-9a-f]{64}$' }
     get:
       tags: [Evidencia]
       operationId: descargarPaqueteDemanda
@@ -2883,8 +2905,13 @@ paths:
       description: |
         El mismo ZIP de `descargarExpediente` más dos PDF. `0 ficha para la demanda` es un documento de trabajo del
         abogado, con las partes, los hechos y observaciones (ADR-081): no se presenta. `0 liquidacion del pagare` es
-        sólo el cálculo de lo que se debe, para que la parte actora lo suscriba y lo anexe a la demanda (ADR-090). No trae el código de consulta judicial: ése se crea aparte y se muestra una sola
-        vez. Mientras la ficha esté en revisión legal, sólo responde en el sandbox; en producción da 409.
+        sólo el cálculo de lo que se debe, para que la parte actora lo suscriba y lo anexe a la demanda (ADR-090). No trae el código de consulta
+        judicial: ése se crea aparte y se muestra una sola vez.
+
+        **La cuenta la pone tu sistema (ADR-147).** Sube tu liquidación con `subirDocumento` (`tipo: liquidacion`) y manda su huella en `liquidacion`:
+        va tal cual, en lugar de la de Titula, y la ficha no trae otra cifra. Sin ella, el paquete lleva la referencia de `obtenerAdeudo`.
+
+        Mientras la ficha esté en revisión legal, sólo responde en el sandbox; en producción da 409.
       security:
         - oauth2: [titulos:leer]
       responses:
@@ -6541,7 +6568,7 @@ components:
         actualizado_en: { type: string, format: date-time }
         te_toca: { type: boolean, description: El siguiente paso es tuyo. }
         saldo_si_confirmas:
-          description: Sólo para quien lo puede confirmar.
+          description: Sólo para quien lo puede confirmar. Lo que quedaría de capital si todo el pago fuera a capital; nunca menos de cero.
           oneOf:
             - { type: 'null' }
             - { $ref: './schemas/titulo-pagare.schema.json#/$defs/dinero' }
@@ -7642,7 +7669,8 @@ components:
             - $ref: './schemas/titulo-pagare.schema.json#/$defs/persona'
         saldo:
           description: |
-            El importe menos los pagos anotados. No incluye intereses: no es lo que se debe (ADR-145). Null mientras es borrador, si se anuló o
+            La Suma Principal por cobrar: el importe menos lo que cada pago llevó a capital (ADR-147). No incluye intereses: no es lo que se debe
+            (ADR-145). Null mientras es borrador, si se anuló o
             si se canceló sin pagarse por completo (ADR-092): con un título cancelado ya no se cobra, aunque la deuda que
             le dio origen pueda seguir viva. Lo pagado hasta entonces está en los pagos.
           oneOf:
@@ -7760,7 +7788,15 @@ components:
                     oneOf:
                       - { type: 'null' }
                       - { $ref: '#/components/schemas/PersonaBreve' }
+                  a_capital:
+                    description: ADR-147. Cuánto fue a la Suma Principal, según quien lo registró. Null si no lo dijo; entonces el `saldo` bajó por todo el importe.
+                    oneOf:
+                      - { type: 'null' }
+                      - { $ref: './schemas/titulo-pagare.schema.json#/$defs/dinero' }
                   saldo_despues: { $ref: './schemas/titulo-pagare.schema.json#/$defs/dinero' }
+            reserva_intereses:
+              type: boolean
+              description: ADR-147. El capital está en cero y quien cobra dijo que todavía se deben intereses.
         cancelacion_pendiente:
           description: |
             Solicitud de cancelación que espera la aprobación de otra persona: por resolución judicial, con revisión
@@ -7978,22 +8014,24 @@ components:
           type: array
           items:
             type: object
-            required: [fecha_valor, importe, moratorios, ordinarios, principal, principal_despues]
+            required: [fecha_valor, importe, informado, moratorios, ordinarios, otros, principal, principal_despues]
             properties:
               fecha_valor: { type: string, format: date }
               importe: { type: string }
+              informado: { type: boolean, description: ADR-147. Cuánto fue a capital lo dijo quien registró el pago. }
               moratorios: { type: string }
               ordinarios: { type: string }
+              otros: { type: string, description: 'ADR-147. Lo que no fue a capital y pasa de los intereses que calcula esta referencia.' }
               principal: { type: string }
               principal_despues: { type: string }
-        saldo_registro: { type: string, description: El `saldo` del título, que resta cada pago completo del importe. }
+        saldo_registro: { type: string, description: El `saldo` del título. }
         prescribe_el: { type: string, format: date, description: 'Tres años desde el vencimiento (art. 165 LGTOC), si no se interrumpió.' }
         dias_para_prescribir: { type: integer }
         via:
           type: object
           required: [clave, oral_desde, oral_hasta]
           properties:
-            clave: { type: [string, 'null'], enum: [oral, escrita, null], description: Nula si faltan los montos del año. }
+            clave: { type: [string, 'null'], enum: [oral, escrita, null], description: Nula si faltan los montos del año o ya no queda capital. }
             oral_desde: { type: [string, 'null'] }
             oral_hasta: { type: [string, 'null'] }
         revisiones:
@@ -8108,7 +8146,7 @@ components:
 
     TipoDocumento:
       type: string
-      enum: [poder, folio_mercantil, comprobante_pago, convenio, resolucion_judicial, constancia_firmeza, oficio_judicial, contrato_administracion, instruccion_cobranza, otro]
+      enum: [poder, folio_mercantil, comprobante_pago, convenio, resolucion_judicial, constancia_firmeza, oficio_judicial, contrato_administracion, instruccion_cobranza, liquidacion, otro]
 
     ReferenciaDocumento:
       type: object

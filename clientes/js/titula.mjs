@@ -389,13 +389,13 @@ export class ErrorUso extends Error {
  * @property {Operacion} obtenerEntrega  Con el `token` de la liga: lo que ve quien va a recibir.
  * @property {Operacion} rechazarEntrega  Con el `token` de la liga.
  * @property {Operacion} abrirBoveda  Con el `token` de la liga. Empieza el alta, sin costo.
- * @property {Operacion} registrarPago  Exige `idempotencia`.
+ * @property {Operacion} registrarPago  Exige `idempotencia`. `a_capital` y, al llegar a cero, `queda_pagado` (ADR-147).
  * @property {Operacion} cancelarTitulo  Exige `idempotencia`. Por resolución judicial registra una solicitud (202).
  * @property {Operacion} revisarCancelacion  Exige `idempotencia`. Sólo una persona distinta de quien pidió (ADR-039, ADR-070).
  * @property {Operacion} listarOperacionesDelTitulo  Avales y endosos del título que inició este cliente (ADR-041).
  * @property {Operacion} listarOperaciones  Avales y endosos que inició este cliente en todos sus títulos (ADR-041).
  * @property {Operacion} resumenOperaciones  Por firmar, registradas desde una fecha e importe endosado (ADR-060).
- * @property {Operacion} subirDocumento  Exige `idempotencia`. PDF en base64: poder o evidencia (ADR-038).
+ * @property {Operacion} subirDocumento  Exige `idempotencia`. PDF en base64: poder, evidencia o tu liquidación (ADR-038 y 147).
  * @property {Operacion} leerConstancia  Exige `idempotencia`. CSF o constancia de la CURP en base64; devuelve la persona leída (ADR-057).
  * @property {Operacion} obtenerLectura
  * @property {Operacion} listarLecturasPoder  Con `consulta: { rfc }`. Las confirmadas que todavía se pueden citar (ADR-114).
@@ -411,7 +411,7 @@ export class ErrorUso extends Error {
  * @property {Operacion} obtenerPruebaInclusion
  * @property {OperacionDescarga} descargarExpediente  ZIP del expediente.
  * @property {Operacion} obtenerAdeudo  Lo que se debe de un título vencido, a una fecha (ADR-081).
- * @property {OperacionDescarga} descargarPaqueteDemanda  ZIP del expediente con la ficha para el abogado y la liquidación del pagaré (ADR-081 y 090).
+ * @property {OperacionDescarga} descargarPaqueteDemanda  ZIP del expediente con la ficha para el abogado y la liquidación: la tuya, con `liquidacion`, o la de referencia (ADR-081, 090 y 147).
  * @property {OperacionDescarga} descargarDocumento  PDF vigente del título.
  * @property {OperacionDescarga} descargarConstanciaCierre  PDF con el cierre de un título cancelado (ADR-091).
  * @property {Operacion} crearConsultaJudicial  Exige `idempotencia`. El código se muestra sólo en la respuesta.
