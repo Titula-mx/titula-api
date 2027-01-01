@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import datetime as dt
 import hashlib
 
 from asn1crypto import cms, tsp
@@ -15,6 +16,7 @@ from . import canon
 
 ARBOL = "rfc9162-sha256"
 FORMATO_LOTE = "titula.lote/0.1"
+FORMATO_RENOVACION = "titula.renovacion/0.1"
 
 
 def hoja(datos: bytes) -> bytes:
@@ -100,7 +102,8 @@ def datos_sello(token_der: bytes) -> dict:
     }
 
 
-def _validar_sello(token_der: bytes, huella: bytes, raices: list) -> dict:
+def _validar_sello(token_der: bytes, huella: bytes, raices: list, momento=None) -> dict:
+    """`momento`: cuándo se probó que ya existía. Sin él, el certificado del sello tiene que valer hoy."""
     from pyhanko.sign.validation.generic_cms import validate_tst_signed_data
     from pyhanko_certvalidator import ValidationContext
 
@@ -110,7 +113,7 @@ def _validar_sello(token_der: bytes, huella: bytes, raices: list) -> dict:
     firmado = cms.ContentInfo.load(token_der)["content"]
 
     async def _v():
-        vc = ValidationContext(trust_roots=raices) if raices else None
+        vc = ValidationContext(trust_roots=raices, **({"moment": momento} if momento else {})) if raices else None
         return await validate_tst_signed_data(firmado, vc, lambda _alg: huella)
 
     estado = asyncio.run(_v())
@@ -120,12 +123,38 @@ def _validar_sello(token_der: bytes, huella: bytes, raices: list) -> dict:
             "motivo": None if valido else "la firma del sello no es válida"}
 
 
+def _renovado(sello: bytes, renovaciones: list, raices: list, momento=None) -> dict | None:
+    """ADR-169: la cadena de renovaciones de un sello. Devuelve a más tardar cuándo existía, o por qué no se sostiene. None si no es de ese sello.
+
+    Se arma hacia adelante (cada renovación contiene el sello anterior) y se comprueba hacia atrás: el último sello vale hoy, y cada uno de
+    los otros valía en la fecha que prueba el que le sigue."""
+    if not renovaciones:
+        return None
+    pasos, anterior = [], sello
+    for i, r in enumerate(renovaciones):
+        c = r["cabecera"]
+        if c.get("formato") != FORMATO_RENOVACION or c.get("arbol") != ARBOL or canon.hash_objeto(c) != r["huella"]:
+            return {"motivo": "una renovación no corresponde a su huella"}
+        if [p["lado"] for p in r["camino"]] != lados_esperados(int(r["indice"]), c["cantidad"]) \
+                or recorrer(hashlib.sha256(anterior).digest(), r["camino"]).hex() != c["raiz"]["valor"]:
+            return None if i == 0 else {"motivo": "una renovación no contiene el sello de la anterior"}
+        anterior = base64.b64decode(r["sello"])
+        pasos.append((anterior, bytes.fromhex(r["huella"]["valor"])))
+    for token, huella in reversed(pasos):
+        v = _validar_sello(token, huella, raices, momento)
+        if not v["valido"] or v["confiable"] is False:
+            return {"motivo": "el sello de una renovación no es válido o no es de confianza"}
+        momento = dt.datetime.fromisoformat(v["fecha"].replace("Z", "+00:00"))
+    return {"momento": momento}
+
+
 # ---------- verificación de una prueba ----------
 
-def verificar_prueba(prueba: dict, evento: dict | None = None, raices_tsa: list | None = None) -> dict:
+def verificar_prueba(prueba: dict, evento: dict | None = None, raices_tsa: list | None = None, momento: dt.datetime | None = None) -> dict:
     """Comprueba una prueba de inclusión (eventos.md §4.6). No consulta a Titula.
 
     Si se da el evento, también recalcula su hash. Si se dan raíces, valida la firma del sello del PSC.
+    `momento`: comprobarla como si fuera esa fecha; sin él, hoy.
     Un anclaje de cadena pública se reporta, pero su `.ots` se verifica con un cliente de OpenTimestamps.
     """
     r = {"evento": None, "camino": False, "huella": False, "anclajes": [], "valida": False, "motivo": None}
@@ -158,7 +187,10 @@ def verificar_prueba(prueba: dict, evento: dict | None = None, raices_tsa: list 
         huella_bytes = bytes.fromhex(huella["valor"])
         for a in prueba["anclajes"]:
             if a["tipo"] == "sello_tiempo_psc":
-                v = _validar_sello(base64.b64decode(a["prueba"]), huella_bytes, raices_tsa or [])
+                sello = base64.b64decode(a["prueba"])
+                ren = _renovado(sello, prueba.get("renovaciones") or [], raices_tsa or [], momento)
+                v = (_validar_sello(sello, huella_bytes, raices_tsa or [], (ren or {}).get("momento", momento)) if not (ren or {}).get("motivo")
+                     else {"valido": False, "motivo": ren["motivo"]})
             else:
                 v = {"valido": None, "motivo": "verificar el archivo .ots con un cliente de OpenTimestamps"}
             r["anclajes"].append({"tipo": a["tipo"], "red": a.get("red"), "fecha": a["fecha"], **v})
