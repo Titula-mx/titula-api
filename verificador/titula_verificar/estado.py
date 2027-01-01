@@ -8,6 +8,12 @@ from zoneinfo import ZoneInfo
 from . import canon
 
 CDMX = ZoneInfo("America/Mexico_City")
+# Todo lo que puede haber en una cadena. El verificador abierto rechaza lo que no conoce: un evento nuevo podría cambiar quién tiene el pagaré.
+FORMATOS = frozenset({"titula.evento/0.1"})
+TIPOS = frozenset({
+    "titulo.creado", "titulo.fechado", "titulo.emitido", "titulo.anulado", "titulo.pagado", "titulo.cancelado", "titulo.sellado", "firma.registrada",
+    "vigencia.confirmada", "constancia.emitida", "aval.registrado", "endoso.registrado", "garantia.liberada", "procuracion.cancelada", "pago.registrado",
+    "cancelacion.solicitada", "cancelacion.rechazada", "sello.renovado", "aviso.recibido"})
 
 # ADR-091, spec/cierre.md
 FORMATO_CIERRE = "titula.cierre/0.1"
@@ -33,6 +39,11 @@ def pago_con_reserva(circulacion: dict) -> dict | None:
     return next(p for p in circulacion["pagos"] if Decimal(p["saldo_despues"]["monto"]) == 0)
 
 
+def por_cobrar(t: dict) -> bool:
+    """Todavía se le cobra a quien lo debe. Con el capital en cero y la cancelación pedida (ADR-155) sigue vigente, pero ya no se le pide pagar."""
+    return t["estado"] in ("vigente", "vencido") and t["saldo"] is not None and Decimal(t["saldo"]["monto"]) > 0
+
+
 def puede_deber_intereses(titulo: dict, dia: dt.date) -> bool:
     """El pagaré los pacta, o ya había vencido ese día: sin tasa pactada corre la legal (art. 174 LGTOC)."""
     v = titulo["vencimiento"]
@@ -55,7 +66,7 @@ def calcular(eventos: list[dict], hoy: dt.date | None = None) -> dict:
     hoy = hoy or dt.datetime.now(CDMX).date()
     creado = eventos[0]
     titulo = creado["datos"]["titulo"]
-    emisor_id = titulo["emisor"]["id"]
+    emisor_id = emisor_control = titulo["emisor"]["id"]
     firmas = {
         f["firmante_id"]: {
             "firmante_id": f["firmante_id"], "rol": f["rol"], "estado": "pendiente", "firmada_en": None,
@@ -67,6 +78,7 @@ def calcular(eventos: list[dict], hoy: dt.date | None = None) -> dict:
     estado = "borrador"
     tenedor = None
     tenedor_cliente = None
+    primer_tenedor = emisor_id
     emitido_en = None
     pagado = Decimal("0")
     ultimo_pdf, hash_titulo = creado["datos"]["hash_pdf"], creado["datos"]["hash_titulo"]
@@ -106,7 +118,9 @@ def calcular(eventos: list[dict], hoy: dt.date | None = None) -> dict:
                 firmas[d["firmante_id"]]["vigencia_certificado"] = d["al_firmar"]
         elif t == "titulo.emitido":
             estado, tenedor, emitido_en = "vigente", d["tenedor"], e["ocurrido_en"]
-            tenedor_cliente = emisor_id
+            tenedor_cliente = primer_tenedor = d.get("tenedor_cliente_id") or emisor_id
+            if tenedor_cliente != emisor_id:  # ADR-151: nació a la orden de otro; quien pidió el cambio nunca lo tuvo
+                emisor_control = None
         elif t == "titulo.fechado":  # ADR-118: sólo antes de la primera firma; no cambia nada más que la fecha
             titulo, hash_titulo, ultimo_pdf = d["titulo"], d["hash_titulo"], d["hash_pdf"]
         elif t == "titulo.anulado":
@@ -176,6 +190,8 @@ def calcular(eventos: list[dict], hoy: dt.date | None = None) -> dict:
             cancelacion_pendiente = {
                 "evento_id": e["id"], "solicitada_en": e["registrado_en"], "motivo": d["motivo"],
                 "referencia": d.get("referencia"), "organo": d.get("organo"), "soporte": d.get("soporte", []),
+                "pagado_el": d.get("pagado_el"), "caracter": e["actor"]["tipo"],
+                "pidio": _quien_registro(e["actor"], tenedor, circulacion["acreedor_prendario"], procuraciones),
                 "persona": e["actor"].get("persona"), "cliente_api": e["actor"].get("cliente_api")}
         elif t == "cancelacion.rechazada":
             cancelacion_pendiente = None
@@ -183,11 +199,13 @@ def calcular(eventos: list[dict], hoy: dt.date | None = None) -> dict:
             estado = "cancelado"
             cancelacion_pendiente = None
             clase = CLASE_DE_MOTIVO[d["motivo"]]
-            if clase == "pagado" and pagado_el is None:  # ADR-147: con el capital ya cobrado, el tenedor dice que no se debe nada más
-                pagado_el = circulacion["pagos"][-1]["fecha_valor"]
+            if clase == "pagado" and (d.get("pagado_el") or pagado_el is None):  # ADR-150: qué día se liquidó, según quien lo tiene
+                pagado_el = d.get("pagado_el") or (circulacion["pagos"][-1]["fecha_valor"] if circulacion["pagos"] else
+                                                      dt.datetime.fromisoformat(e["ocurrido_en"].replace("Z", "+00:00")).astimezone(CDMX).date().isoformat())
             circulacion["reserva_intereses"] = False
             cierre = {"clase": clase, "motivo": d["motivo"], "fecha": e["ocurrido_en"],
                       "pagado_el": pagado_el if clase == "pagado" else None, "referencia": d.get("referencia"),
+                      "cambio": d.get("cambio"),  # ADR-151: por cuáles se cambió
                       "huella": huella_de_cierre(titulo["folio"], hash_titulo, e["hash"]),
                       "sello": None}
         elif t == "sello.renovado":  # ADR-094: el mismo PDF con un sello de tiempo nuevo
@@ -202,7 +220,9 @@ def calcular(eventos: list[dict], hoy: dt.date | None = None) -> dict:
     if estado in ("vigente", "pagado", "cancelado"):
         saldo = {"monto": f"{Decimal(titulo['importe']['monto']) - pagado:.2f}",
                  "moneda": titulo["importe"]["moneda"]}
-    if estado == "cancelado" and Decimal(saldo["monto"]) > 0:
+    if estado == "cancelado" and cierre["clase"] == "pagado":
+        saldo["monto"] = "0.00"  # ADR-150: se liquidó, aunque no se anotara ningún pago
+    elif estado == "cancelado" and Decimal(saldo["monto"]) > 0:
         saldo = None  # ADR-092: con un título cancelado ya no se cobra; lo pagado queda en `circulacion`
     if estado == "vigente":
         v = titulo["vencimiento"]
@@ -228,12 +248,14 @@ def calcular(eventos: list[dict], hoy: dt.date | None = None) -> dict:
         "marca": creado["datos"].get("marca"),  # ADR-051: con la que se emitió; no cambia
         # Pública: sin la persona ni el cliente que la pidió (ésos quedan en _control).
         "cancelacion_pendiente": None if cancelacion_pendiente is None else {
-            **{k: cancelacion_pendiente[k] for k in ("solicitada_en", "motivo", "referencia", "organo", "soporte")},
+            **{k: cancelacion_pendiente[k] for k in ("solicitada_en", "motivo", "referencia", "organo", "soporte", "pagado_el", "pidio")},
             "solicitada_por": cancelacion_pendiente["persona"]},
         # Control por API (spec/eventos.md §2 bis). No se publica tal cual en la respuesta.
         "_control": {
-            "emisor": emisor_id,
+            "emisor": emisor_control,
+            "creador": emisor_id,  # de quién son la marca y los datos con que se armó; no da permiso de nada
             "tenedor": tenedor_cliente,
+            "primer_tenedor": primer_tenedor,
             "procuradores": {x["cliente"] for x in procuraciones} - {None},
             "procuraciones": [{"operacion_id": x["endoso"]["operacion_id"], "cliente": x["cliente"]} for x in procuraciones],
             "garantia": garantia_cliente,
@@ -254,7 +276,7 @@ def _quien_firmo(endosante: dict, firma: dict | None) -> dict | None:
 
 
 def _quien_registro(actor: dict, tenedor: dict | None, acreedor: dict | None, procuraciones: list[dict]) -> dict | None:
-    """Con qué carácter registró el pago, y a nombre de quién, como estaban las cosas ese día."""
+    """Con qué carácter registró el pago o pidió la cancelación, y a nombre de quién, como estaban las cosas ese día."""
     persona = {"tenedor": tenedor, "acreedor_prendario": acreedor}.get(actor["tipo"])
     if actor["tipo"] == "procurador":
         persona = next((x["endoso"]["endosatario"] for x in reversed(procuraciones) if x["cliente"] == actor["id"]), None)

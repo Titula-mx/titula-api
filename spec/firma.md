@@ -4,7 +4,7 @@ El firmante abre la liga de un solo uso (`/firma/abrir#<secreto>`) que entrega `
 
 | Paso | Dónde | Qué viaja |
 |---|---|---|
-| 0. Si la sesión pide verificar identidad (ADR-019): `POST /firma/{token}/identidad` abre la sesión del proveedor y el firmante va a su página (INE, prueba de vida); al volver, Titula consulta el resultado al proveedor | navegador ↔ proveedor; Titula ↔ proveedor | fotos y video sólo al proveedor; a Titula, el resultado y el reporte del proveedor, que puede traer la imagen de la INE y del rostro y se guarda cifrado (ADR-140) |
+| 0. Si la sesión pide verificar identidad (ADR-019), la persona lee para qué se usan su INE y su rostro y lo autoriza (ADR-176). `POST /firma/{token}/identidad` lleva la huella de ese texto y abre la sesión del proveedor y el firmante va a su página (INE, prueba de vida); al volver, Titula consulta el resultado al proveedor | navegador ↔ proveedor; Titula ↔ proveedor | fotos y video sólo al proveedor; a Titula, el resultado y el reporte del proveedor, que puede traer la imagen de la INE y del rostro y se guarda cifrado (ADR-140) |
 | 1. El firmante elige su .cer y su .key y escribe la contraseña | navegador | nada |
 | 2. Se descifra la llave (PKCS#8 cifrado) y se comprueba que corresponda al certificado | navegador | nada |
 | 3. `POST /firma/{token}/preparar` con el .cer | navegador → Titula | certificado público |
@@ -13,7 +13,7 @@ El firmante abre la liga de un solo uso (`/firma/abrir#<secreto>`) que entrega `
 | 6. El navegador firma SHA-256(datos_a_firmar) con la llave | navegador | nada |
 | 7. `POST /firma/{token}/completar` con `{firma (base64), acepto: true}` | navegador → Titula | valor de la firma |
 | 8. Titula verifica el valor, incrusta la firma con sello de tiempo, valida el PDF y registra `firma.registrada` (`firma_en_dispositivo: true`) | Titula | — |
-| 9. Respuesta: `{folio, estado, firmas_pendientes, hash_pdf_vigente}`. Con `hash_pdf_vigente`, la página dibuja en el navegador la huella visual de la versión que acaba de crear la firma (ADR-049) | Titula → navegador | — |
+| 9. Respuesta: `{folio, estado, firmas_pendientes, hash_pdf_vigente, por_firmar, cambio}`. Si la liga firma varios pagarés (un cambio, ADR-151), `por_firmar` dice cuántos le faltan y el navegador repite los pasos 3 a 8 con la misma llave ya abierta, uno por uno; la liga se da por usada con el último. Con `hash_pdf_vigente`, la página dibuja en el navegador la huella visual de la versión que acaba de crear la firma (ADR-049) | Titula → navegador | — |
 | 10. Si la sesión pidió verificar identidad, `GET /firma/{token}/constancia-identidad` entrega la constancia de verificación de esa firma, durante 24 horas (ADR-053) | Titula → navegador | la constancia en PDF |
 
 ## Reglas

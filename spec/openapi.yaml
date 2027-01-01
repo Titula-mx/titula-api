@@ -10,6 +10,7 @@ info:
     - La API nunca firma por nadie: crea el título y devuelve una liga de firma; el firmante firma dentro del flujo de Titula.
     - Toda operación que crea o mueve un título exige `Idempotency-Key`. Repetir la llamada con la misma llave devuelve el mismo resultado y no duplica nada.
     - Montos como texto decimal (`"150000.00"`), fechas ISO 8601, errores en formato RFC 9457.
+    - Titula no lleva la cuenta de lo que se debe: eso es de tu sistema (ADR-150). Las operaciones en desuso (`deprecated`) no llegan a producción.
     - Los dominios `titula.mx` de este documento son provisionales.
   contact:
     name: Titula
@@ -236,9 +237,13 @@ paths:
       description: |
         Crea el título y deja pendientes las firmas pactadas. No tiene efecto cambiario hasta que todas las firmas se registran (evento `titulo.emitido`).
         Titula asigna el folio, arma el texto con la plantilla y calcula el importe en letra.
+
+        **Con `sustituye` se cancela otro pagaré (ADR-155).** Por eso pide además el alcance `titulos:cancelar` y, si lo hace una persona, que
+        haya entrado hace poco con su segundo factor (401 con `insufficient_user_authentication`).
       security:
         - oauth2: [titulos:emitir]
       parameters:
+        - $ref: '#/components/parameters/TokenIdentidad'
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
         required: true
@@ -306,6 +311,13 @@ paths:
         - name: referencia_externa
           in: query
           schema: { type: string }
+        - name: buscar
+          in: query
+          description: |
+            Palabras del nombre o el RFC de quien lo debe, del folio (bastan los últimos cuatro) o, en los que tú emitiste, de tu referencia. Sin
+            importar acentos ni mayúsculas; tienen que estar todas. Como `estado`, puede devolver páginas cortas: sigue mientras haya cursor. No se
+            combina con `orden=vencimiento`.
+          schema: { type: string, minLength: 2, maxLength: 120 }
         - name: serie
           in: query
           schema: { type: string }
@@ -431,8 +443,16 @@ paths:
                   enum: [ninguno, correo, sms]
                   default: ninguno
                   description: |
-                    Si Titula envía la liga directamente al firmante. `correo` y `sms` aún no están disponibles:
-                    responden 422, y el emisor entrega la liga (ADR-021).
+                    Si Titula envía la liga directamente al firmante. Con `correo` hace falta la dirección (ADR-174). `sms` aún no
+                    está disponible: responde 422 (ADR-021). La `url` se devuelve siempre.
+                correo:
+                  type: string
+                  format: email
+                  maxLength: 254
+                  description: |
+                    A dónde se manda la liga; sólo con `enviar_por: correo`. Titula no guarda la dirección. Hasta cinco veces en 24 horas a un mismo
+                    firmante y 200 por organización; después, 429. Si la manda una persona desde la consola, recibe un correo cuando
+                    firman todos (ADR-175); a un cliente de API no se le escribe.
                 verificar_identidad:
                   type: boolean
                   default: false
@@ -453,6 +473,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/SesionFirma' }
         '409': { $ref: '#/components/responses/Conflicto' }
+        '429': { $ref: '#/components/responses/Error' }
         default: { $ref: '#/components/responses/Error' }
 
   /v1/titulos/{folio}/anulacion:
@@ -774,6 +795,12 @@ paths:
               additionalProperties: false
               properties:
                 url_retorno: { type: string, format: uri, description: 'A dónde regresa al terminar; su origen tiene que estar registrado (ADR-021).' }
+                enviar_por: { type: string, enum: [ninguno, correo, sms], default: ninguno, description: 'Como en `crearSesionFirma` (ADR-174). `sms` responde 422.' }
+                correo:
+                  type: string
+                  format: email
+                  maxLength: 254
+                  description: 'A dónde se manda la liga; sólo con `enviar_por: correo`. No se guarda. Cinco veces al día por lote; cuenta para las 200 de la organización.'
       responses:
         '201':
           description: Liga.
@@ -781,11 +808,12 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [id, url, expira_en]
+                required: [id, url, expira_en, correo_enviado]
                 properties:
                   id: { type: string }
                   url: { type: string, format: uri }
                   expira_en: { type: string, format: date-time }
+                  correo_enviado: { type: boolean, description: 'Si salió el correo con la liga. La `url` se devuelve igual.' }
         '404': { $ref: '#/components/responses/NoEncontrado' }
         '409': { $ref: '#/components/responses/Conflicto' }
         default: { $ref: '#/components/responses/Error' }
@@ -1142,6 +1170,230 @@ paths:
         '422': { $ref: '#/components/responses/NoProcesable' }
         default: { $ref: '#/components/responses/Error' }
 
+  /v1/cambios:
+    post:
+      tags: [Circulación]
+      operationId: crearCambio
+      summary: Cambiar unos pagarés por otros (dividir, juntar o pasar del papel)
+      description: |
+        ADR-151. `anteriores` son los que salen y `nuevos` los que entran: uno por varios lo divide, varios por uno los junta. Lo pide quien los
+        tiene en propiedad. Los que salen deben tener el mismo deudor y la misma moneda, y no estar en garantía, con una cancelación por
+        resolver, en otro cambio ni en un lote por firmar; si alguno no puede, responde 409 con el motivo de cada uno en `errores`.
+
+        Los nuevos copian al deudor, los avales, el lugar de pago, el vencimiento y los intereses del anterior; manda los que cambien. Hay
+        que mandar `vencimiento` si el anterior ya venció o si los que se juntan vencen en días distintos; `intereses`, si pactan distintos;
+        `avalistas`, si no tienen los mismos o si a alguno le agregaron avales después. La suma de los nuevos no puede pasar del `saldo` de
+        los anteriores. Puede ser menos: cuánto se debe lo dice tu sistema.
+
+        **La firma.** `crearSesionFirma` sobre cualquiera de los nuevos da una liga que los firma todos, uno por uno y con una sola apertura de
+        la e.firma. Cuando firma el último, nacen los nuevos y se cancelan los anteriores, todos o ninguno. Mientras tanto los anteriores valen
+        completos y no se endosan, no se avalan, no se cancelan ni se les anotan abonos.
+
+        **A la orden de otro.** `beneficiario` puede ser una empresa que ya tenga bóveda en Titula (409 si no). Ese pagaré nace en su
+        bóveda y tú no lo ves después.
+
+        **Quién lo puede pedir (ADR-155).** Los anteriores se cancelan: además de `titulos:emitir` hace falta `titulos:cancelar`, y
+        `titulos:endosar` si alguno sale a la orden de otro. A una persona se le pide haber entrado hace poco con su segundo factor. Con la
+        doble aprobación de tu organización encendida (lo está si nadie la apagó), el cambio queda `por_aprobar` si los nuevos suman menos de
+        lo que falta o alguno sale a la orden de otro: otra persona llama a `aprobarCambio` y hasta entonces `crearSesionFirma` contesta 409.
+
+        **Pasar del papel.** Manda `papel` en lugar de `anteriores`, con `suscriptores`, `vencimiento`, `lugar_pago` y `plantilla_id`. El
+        electrónico queda firmado y no vale hasta que el deudor confirma que ya tiene el suyo de vuelta: sigue con `devolverPapel`.
+
+        En revisión legal: por ahora sólo existe en el sandbox.
+      security:
+        - oauth2: [titulos:emitir]
+      parameters:
+        - $ref: '#/components/parameters/TokenIdentidad'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CrearCambio' }
+      responses:
+        '201':
+          description: Cambio por firmar. Los nuevos quedan en borrador.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Cambio' }
+        '409': { $ref: '#/components/responses/Conflicto' }
+        '422': { $ref: '#/components/responses/NoProcesable' }
+        default: { $ref: '#/components/responses/Error' }
+    get:
+      tags: [Circulación]
+      operationId: listarCambios
+      summary: Los cambios que pidió tu organización
+      description: ADR-151. Del más reciente al más antiguo, hasta 100.
+      security:
+        - oauth2: [titulos:leer]
+      parameters:
+        - name: estado
+          in: query
+          schema: { $ref: '#/components/schemas/EstadoCambio' }
+      responses:
+        '200':
+          description: Cambios.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [datos]
+                properties:
+                  datos: { type: array, items: { $ref: '#/components/schemas/Cambio' } }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/cambios/{cambio_id}:
+    parameters:
+      - $ref: '#/components/parameters/CambioId'
+    get:
+      tags: [Circulación]
+      operationId: obtenerCambio
+      summary: Cómo va un cambio
+      description: ADR-151. Sólo lo ve la organización que lo pidió.
+      security:
+        - oauth2: [titulos:leer]
+      responses:
+        '200':
+          description: El cambio.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Cambio' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/cambios/{cambio_id}/retiro:
+    parameters:
+      - $ref: '#/components/parameters/CambioId'
+    post:
+      tags: [Circulación]
+      operationId: retirarCambio
+      summary: Dejar un cambio sin efecto
+      description: |
+        ADR-151. Anula todos los nuevos, aunque alguien ya los haya firmado, y los anteriores vuelven a circular. Sólo antes de que nazcan.
+        Repetirlo devuelve lo mismo.
+      security:
+        - oauth2: [titulos:emitir]
+      responses:
+        '200':
+          description: Sin efecto.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Cambio' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        '409': { $ref: '#/components/responses/Conflicto' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/cambios/{cambio_id}/aprobacion:
+    parameters:
+      - $ref: '#/components/parameters/CambioId'
+      - $ref: '#/components/parameters/TokenIdentidad'
+    post:
+      tags: [Circulación]
+      operationId: aprobarCambio
+      x-solo-persona: true
+      x-autenticacion-reciente: true
+      summary: Aprobar un cambio que pidió otra persona
+      description: |
+        ADR-155. Sólo si `aprobacion` no es null: la doble aprobación estaba encendida cuando se pidió. No la puede dar quien lo pidió (403).
+        Con ella ya se pueden pedir las firmas. Para rechazarlo, `retirarCambio`. Repetirla devuelve lo mismo.
+      security:
+        - oauth2: [titulos:cancelar]
+      responses:
+        '200':
+          description: Aprobado.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Cambio' }
+        '403': { $ref: '#/components/responses/Prohibido' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        '409': { $ref: '#/components/responses/Conflicto' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/cambios/{cambio_id}/papel-devuelto:
+    parameters:
+      - $ref: '#/components/parameters/CambioId'
+    post:
+      tags: [Circulación]
+      operationId: devolverPapel
+      summary: Decir que ya le devolviste al deudor su pagaré en papel
+      description: |
+        ADR-151. Cuando ya firmaron todos. Devuelve la liga con la que el deudor confirma que lo tiene; con `correo`, Titula se la manda. Vuelve
+        a llamarla para otra liga: la anterior deja de servir. El pagaré electrónico nace cuando confirma.
+      security:
+        - oauth2: [titulos:emitir]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                correo: { type: string, format: email, maxLength: 254, description: Del deudor. Se usa para mandarle la liga. }
+      responses:
+        '201':
+          description: Liga para el deudor.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [cambio, liga, correo_enviado]
+                properties:
+                  cambio: { $ref: '#/components/schemas/Cambio' }
+                  correo_enviado: { type: boolean, description: 'Si es false, mándale tú la liga.' }
+                  liga:
+                    description: Null si se la mandamos nosotros. Es del deudor, que con ella confirma que ya tiene su papel (ADR-160).
+                    oneOf:
+                      - { type: 'null' }
+                      - type: object
+                        required: [url, expira_en]
+                        properties:
+                          url: { type: string, format: uri, description: No la guardes en bitácoras. }
+                          expira_en: { type: string, format: date-time }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        '409': { $ref: '#/components/responses/Conflicto' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/papel-devuelto/{token}:
+    parameters:
+      - $ref: '#/components/parameters/TokenLiga'
+      - $ref: '#/components/parameters/Liga'
+    get:
+      tags: [Circulación]
+      operationId: obtenerPapelDevuelto
+      summary: Lo que ve el deudor antes de confirmar que ya tiene su pagaré en papel
+      description: ADR-151. Pública, con el secreto de la liga.
+      security: []
+      responses:
+        '200':
+          description: Lo que confirma.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PapelDevuelto' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        '409': { $ref: '#/components/responses/Conflicto' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/papel-devuelto/{token}/confirmacion:
+    parameters:
+      - $ref: '#/components/parameters/TokenLiga'
+      - $ref: '#/components/parameters/Liga'
+    post:
+      tags: [Circulación]
+      operationId: confirmarPapelDevuelto
+      summary: El deudor confirma que ya tiene su pagaré en papel
+      description: ADR-151. En ese momento nace el electrónico. Repetirlo devuelve lo mismo.
+      security: []
+      responses:
+        '200':
+          description: Confirmado.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PapelDevuelto' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        '409': { $ref: '#/components/responses/Conflicto' }
+        default: { $ref: '#/components/responses/Error' }
+
   /v1/liberaciones-por-lote:
     post:
       tags: [Circulación]
@@ -1294,6 +1546,8 @@ paths:
     put:
       tags: [Circulación]
       operationId: ponerLimitesCartera
+      deprecated: true  # ADR-150
+      x-solo-sandbox: true  # ADR-163: producción nace sin ella
       summary: Decir desde cuándo quieres que te avisemos
       description: |
         ADR-142. Sólo el dueño. Se mandan los tres; null es sin límite. Si uno se pasa, a quienes endosan en tu organización les llega un correo, uno por cada vez que
@@ -1323,6 +1577,8 @@ paths:
     get:
       tags: [Circulación]
       operationId: obtenerCobranza
+      deprecated: true  # ADR-150
+      x-solo-sandbox: true  # ADR-163: producción nace sin ella
       summary: Lo cobrado en un mes contra lo que llegó al dueño
       description: |
         ADR-142. Un renglón por cada pago que anotó quien cobra, con la fecha en que pagó el deudor. `cuadra` si el SPEI del deudor entró directo a la cuenta del dueño, si quien
@@ -1352,6 +1608,8 @@ paths:
     post:
       tags: [Circulación]
       operationId: declararDeposito
+      deprecated: true  # ADR-150
+      x-solo-sandbox: true  # ADR-163: producción nace sin ella
       summary: Decir con qué SPEI pasaste lo que cobraste
       description: |
         ADR-142. Quien cobra elige uno o varios pagos de `obtenerCobranza` y dice el SPEI con que los pasó. Titula lo busca en la cuenta de cobro del dueño, por la suma exacta: si
@@ -1397,6 +1655,8 @@ paths:
     get:
       tags: [Circulación]
       operationId: listarReportesCartera
+      deprecated: true  # ADR-150
+      x-solo-sandbox: true  # ADR-163: producción nace sin ella
       summary: Los reportes entregados de una cartera
       description: |
         ADR-142. El dueño ve todos; quien revisa, los de quien cobra y los suyos; quien cobra, los suyos.
@@ -1414,6 +1674,8 @@ paths:
     post:
       tags: [Circulación]
       operationId: entregarReporteCartera
+      deprecated: true  # ADR-150
+      x-solo-sandbox: true  # ADR-163: producción nace sin ella
       summary: Entregarle al dueño el reporte del mes
       description: |
         ADR-142. Lo entregan quien cobra y quien revisa. Titula lo arma con lo que hay en el registro a ese día: lo cobrado, lo que llegó, lo que falta y el atraso; tú sólo agregas una nota.
@@ -1453,6 +1715,8 @@ paths:
     get:
       tags: [Circulación]
       operationId: descargarReporteCartera
+      deprecated: true  # ADR-150
+      x-solo-sandbox: true  # ADR-163: producción nace sin ella
       summary: Un reporte, en PDF
       description: |
         ADR-142.
@@ -1466,6 +1730,61 @@ paths:
               schema: { type: string, format: binary }
         '403': { $ref: '#/components/responses/Prohibido' }
         '404': { $ref: '#/components/responses/NoEncontrado' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/carteras-encargadas/{cartera_id}/por-devolver:
+    parameters:
+      - $ref: '#/components/parameters/CarteraEncargadaId'
+    get:
+      tags: [Circulación]
+      operationId: listarPorDevolver
+      summary: Los que ya vencieron y no se han devuelto
+      description: |
+        ADR-150. De los que cobra alguien por encargo, cuáles ya vencieron y siguen vivos, y cuáles pidió cancelar porque ya se liquidaron: ésos los
+        resuelve el dueño con `revisarCancelacion`. Primero los más viejos, hasta 200; `faltan` dice cuántos no caben. Lo ven el dueño, quien cobra y
+        quien revisa.
+      security:
+        - oauth2: [titulos:leer]
+      responses:
+        '200':
+          description: Cómo va, sin decir cuánto se ha cobrado.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PorDevolver' }
+        '403': { $ref: '#/components/responses/Prohibido' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/carteras-encargadas/{cartera_id}/en-cobro:
+    parameters:
+      - $ref: '#/components/parameters/CarteraEncargadaId'
+    post:
+      tags: [Circulación]
+      operationId: decirSigueEnCobro
+      summary: Decirle al dueño que un pagaré vencido sigue en cobro
+      description: |
+        ADR-150. Sólo quien lo cobra por encargo. Si ya se liquidó, en su lugar pide que se cancele con `cancelarTitulo`.
+      security:
+        - oauth2: [titulos:pagos]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [folio]
+              properties:
+                folio: { type: string, pattern: '^TT-[0-9A-HJKMNP-TV-Z]{26}$' }
+      responses:
+        '200':
+          description: Cómo queda la lista.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PorDevolver' }
+        '403': { $ref: '#/components/responses/Prohibido' }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+        '409': { $ref: '#/components/responses/Conflicto' }
         default: { $ref: '#/components/responses/Error' }
 
   /v1/carteras-encargadas/{cartera_id}/mensajes:
@@ -1807,9 +2126,10 @@ paths:
     get:
       tags: [Circulación]
       operationId: descargarCopiaSimple
-      summary: La copia simple de un título que entregaste
+      summary: La copia simple de un título que entregaste, o del que tienes hoy
       description: |
         ADR-121. PDF sin las firmas electrónicas ni los datos del título, que dice que no sirve para cobrar ni para endosar.
+        La saca quien lo entregó, como estaba ese día, y quien lo tiene hoy, para dársela a quien se la pida (ADR-150).
         El original y el expediente los descarga quien tiene el título. En revisión legal: sólo sale en el sandbox.
       security:
         - oauth2: [titulos:leer]
@@ -1828,9 +2148,12 @@ paths:
     post:
       tags: [Pagos y cancelación]
       operationId: registrarPago
-      summary: Registrar un pago total o parcial
+      summary: Anotar un abono en el pagaré
       description: |
-        Con SPEI, Titula valida el pago contra el CEP de Banxico usando la clave de rastreo antes de registrarlo.
+        Es opcional (ADR-150): cuánto se debe lo lleva tu sistema. Sirve para que conste en el título, sobre todo antes de endosarlo (arts. 8, fracc. VIII, 17 y
+        130 LGTOC). Para decir que ya se liquidó no hace falta: usa `cancelarTitulo`.
+
+        En el sandbox, con `medio: spei` Titula lo busca en Banxico antes de anotarlo; queda en desuso y en producción responde 503.
         Titula anota el pago; no calcula intereses ni lo reparte entre conceptos (ADR-145). `fecha_valor` no puede ser
         futura ni anterior a la fecha de suscripción (422, ADR-133).
 
@@ -1860,7 +2183,7 @@ paths:
             schema:
               type: object
               additionalProperties: false
-              required: [importe, fecha_valor, medio]
+              required: [importe, fecha_valor]
               properties:
                 importe: { $ref: './schemas/titulo-pagare.schema.json#/$defs/dinero' }
                 a_capital:
@@ -1873,6 +2196,7 @@ paths:
                 medio:
                   type: string
                   enum: [spei, otro]
+                  default: otro
                 spei:
                   type: object
                   additionalProperties: false
@@ -1897,6 +2221,8 @@ paths:
     get:
       tags: [Pagos y cancelación]
       operationId: listarBancos
+      deprecated: true  # ADR-150
+      x-solo-sandbox: true  # ADR-163: producción nace sin ella
       summary: Los bancos del SPEI y su clave
       description: ADR-134. Para `banco_emisor`. Son los participantes que publica Banxico; la clave tiene cinco cifras.
       security:
@@ -1956,6 +2282,8 @@ paths:
     post:
       tags: [Pagos y cancelación]
       operationId: avisarPago
+      deprecated: true  # ADR-150
+      x-solo-sandbox: true  # ADR-163: producción nace sin ella
       summary: Decir que un pago le llegó a quien ya no tiene el pagaré
       description: |
         ADR-134. Lo manda quien recibió el dinero y ya había endosado el pagaré, aunque hoy no lo pueda consultar; o quien lo tiene, para
@@ -1998,6 +2326,8 @@ paths:
     get:
       tags: [Pagos y cancelación]
       operationId: listarAvisosPago
+      deprecated: true  # ADR-150
+      x-solo-sandbox: true  # ADR-163: producción nace sin ella
       summary: Los pagos avisados, los que mandaste y los que te tocan
       description: ADR-134. Los 200 más recientes. Con `folio`, también los ve quien cobra ese pagaré por encargo.
       security:
@@ -2028,6 +2358,8 @@ paths:
     get:
       tags: [Pagos y cancelación]
       operationId: obtenerAvisoPago
+      deprecated: true  # ADR-150
+      x-solo-sandbox: true  # ADR-163: producción nace sin ella
       summary: Cómo va un pago avisado
       description: ADR-134. Lo ven las dos partes y quien cobra el pagaré por encargo.
       security:
@@ -2046,6 +2378,8 @@ paths:
     post:
       tags: [Pagos y cancelación]
       operationId: pasarPago
+      deprecated: true  # ADR-150
+      x-solo-sandbox: true  # ADR-163: producción nace sin ella
       summary: Decir con qué SPEI le pasaste el dinero a quien tiene el pagaré
       description: |
         ADR-134. Lo hace quien recibió el dinero. Titula busca el SPEI en la cuenta de cobro de quien tiene el pagaré; si no lo encuentra,
@@ -2075,6 +2409,8 @@ paths:
     post:
       tags: [Pagos y cancelación]
       operationId: responderAvisoPago
+      deprecated: true  # ADR-150
+      x-solo-sandbox: true  # ADR-163: producción nace sin ella
       summary: Confirmar que te llegó, o decir que no
       description: |
         ADR-134. Lo contesta quien puede registrar pagos de ese pagaré. Con `recibido` en true se registra `pago.registrado`, con la fecha en
@@ -2114,6 +2450,8 @@ paths:
     post:
       tags: [Pagos y cancelación]
       operationId: retirarAvisoPago
+      deprecated: true  # ADR-150
+      x-solo-sandbox: true  # ADR-163: producción nace sin ella
       summary: Retirar un pago que avisaste
       description: ADR-134. Sólo quien lo mandó, y mientras esté abierto.
       security:
@@ -2139,15 +2477,16 @@ paths:
       x-autenticacion-reciente: true
       summary: Cancelar un título
       description: |
-        Normalmente después de `titulo.pagado`. Con el capital en cero y los intereses reservados (ADR-147), por `pago_total` se dice que ya
-        no debe nada. Por acuerdo de las partes exige el convenio en `soporte` (ADR-038).
+        **Por pago total (ADR-150)** basta decir qué día se liquidó el crédito, en `pagado_el`: no hace falta haber anotado los pagos. El
+        pagaré se cancela y el deudor lo recupera con su sello. No se puede deshacer. Quien lo cobra por encargo también lo puede pedir: queda
+        como solicitud (202) y la resuelve el dueño en `/cancelacion/revision`.
+        Por acuerdo de las partes exige el convenio en `soporte` (ADR-038).
         Por resolución judicial no cancela: registra una solicitud (`cancelacion.solicitada`) con la resolución en
         `soporte`, que otra persona aprueba o rechaza en `/cancelacion/revision` (ADR-039); responde 202.
         Con la doble aprobación de la organización encendida (ADR-070), lo mismo pasa con `pago_total` y
-        `acuerdo_partes`: otra persona con `titulos:cancelar` la aprueba. Una integración (cliente de sistema) cancela
-        por pago total sin segunda aprobación si todos los pagos del título se registraron por SPEI validado contra
-        el CEP.
-        Responde 409 mientras un borrador lo sustituye (`sustitucion_en_curso`, ADR-040): primero se anula ese borrador.
+        `acuerdo_partes`: otra persona con `titulos:cancelar` la aprueba, también si la pidió una integración. Si quieres que tu sistema
+        devuelva solo los pagarés liquidados, apágala con `cambiarDobleAprobacion`.
+        Responde 409 mientras otro lo sustituye (`sustitucion_en_curso`): primero se anula ese borrador (ADR-040) o se retira el cambio (ADR-151).
       security:
         - oauth2: [titulos:cancelar]
       parameters:
@@ -2165,6 +2504,10 @@ paths:
                 motivo:
                   type: string
                   enum: [pago_total, resolucion_judicial, acuerdo_partes]
+                pagado_el:
+                  type: string
+                  format: date
+                  description: ADR-150. Qué día se liquidó. Obligatorio con `pago_total`, salvo que los pagos anotados ya cubran el capital.
                 referencia:
                   type: string
                   maxLength: 200
@@ -2851,6 +3194,8 @@ paths:
       summary: Expediente del título para juicio o auditoría
       description: |
         ZIP con el PDF vigente del título (que ya contiene los avales y endosos firmados en su hoja de endosos, ADR-026), las constancias firmadas de avales y endosos que no cupieron en el título, las constancias de verificación de identidad de cada firma que la pidió (ADR-025), las constancias NOM-151, la cadena completa de eventos, el resultado de validar firmas, constancias y cadena, la raíz de confianza usada y un instructivo para verificar todo sin depender de Titula. No trae el reporte del proveedor de identidad, que puede contener datos biométricos.
+
+        Con firmas puestas y sin haber nacido, o si se anuló así, responde 409: esas firmas no llegaron a ser un pagaré (ADR-164).
       security:
         - oauth2: [titulos:leer]
       responses:
@@ -2859,6 +3204,7 @@ paths:
           content:
             application/zip:
               schema: { type: string, contentMediaType: application/zip }
+        '409': { $ref: '#/components/responses/Conflicto' }
         default: { $ref: '#/components/responses/Error' }
 
   /v1/titulos/{folio}/adeudo:
@@ -2868,6 +3214,7 @@ paths:
     get:
       tags: [Evidencia]
       operationId: obtenerAdeudo
+      deprecated: true  # ADR-150
       summary: Cuánto se debe de un título vencido y con qué se cuenta para demandarlo
       description: |
         Sólo títulos vencidos que siguen por cobrar, para el tenedor, su procurador o el acreedor en garantía (ADR-081). No cambia
@@ -2932,6 +3279,7 @@ paths:
       tags: [Evidencia]
       operationId: descargarDocumento
       summary: PDF/A-3 del título con todas sus firmas
+      description: Mientras el pagaré no nace, o si se anuló, el PDF viene sin las firmas que ya tenga (ADR-164).
       security:
         - oauth2: [titulos:leer]
       responses:
@@ -3619,6 +3967,15 @@ paths:
       parameters:
         - $ref: '#/components/parameters/TokenLiga'
         - $ref: '#/components/parameters/Liga'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                permiso: { type: string, pattern: '^[0-9a-f]{64}$', description: 'La `huella` de `permiso`, cuando la persona lo autoriza (ADR-176). Sin él, 422.' }
       responses:
         '200':
           description: Con la dirección para verificarse.
@@ -3803,6 +4160,10 @@ paths:
       description: |
         ADR-096. `plan` es null si la organización no tiene uno: así trabajan el sandbox y quien sólo recibe endosos.
         Un límite en null es sin límite. Lo que tu plan no incluye responde 403 con `type` terminado en `/plan`.
+
+        **Sin plan (ADR-153).** Quien sólo tiene su bóveda puede emitir, dividir, juntar o pasar del papel con pagarés sueltos: `sueltos`
+        dice cuántos le quedan y a cómo están, y en `verificaciones` a cuántas personas puede verificar con INE y rostro (ADR-154). Es null
+        si tiene un plan, o si en el sandbox no tiene límites.
       security:
         - oauth2: [titulos:leer]
       responses:
@@ -3822,6 +4183,9 @@ paths:
         ADR-096. Se calcula cada vez de los eventos del registro, por mes calendario de la Ciudad de México. Un título
         cuenta cuando se emite, no cuando se crea. Primero se toma de los incluidos en el plan, luego del paquete que
         vence antes y al final como adicional. Los importes van en pesos, sin IVA, y no incluyen la suscripción.
+
+        Una identidad verificada cuenta cuando la persona firma, una vez por liga aunque firme varios pagarés. Los endosos y los avales
+        se cuentan y no se cobran (ADR-154).
       security:
         - oauth2: [organizacion:administrar]
       parameters:
@@ -3881,10 +4245,12 @@ paths:
     get:
       tags: [Organización]
       operationId: listarPlanes
-      summary: Planes y paquetes en venta
+      summary: Planes en venta
       description: |
-        ADR-096. Precios en pesos, sin IVA. Los paquetes vienen con el precio de tu plan; sin plan la lista va vacía.
-        Con `propuesta` en true los precios todavía pueden cambiar.
+        ADR-096. Precios en pesos, sin IVA. Con `propuesta` en true los precios todavía pueden cambiar.
+
+        **Pagar el año (ADR-154).** `precio_anual` cubre 12 meses y trae juntos los pagarés de todos. `descuento` es lo que se te descuenta hoy
+        si pagas un año, porque ya lo pagaste y no lo has usado.
       security:
         - oauth2: [organizacion:administrar]
       responses:
@@ -3894,7 +4260,7 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [moneda, propuesta, planes, paquetes, vigencia_paquete_meses]
+                required: [moneda, propuesta, planes, paquetes, vigencia_paquete_meses, descuento]
                 properties:
                   moneda: { const: MXN }
                   propuesta: { type: boolean }
@@ -3902,25 +4268,28 @@ paths:
                     type: array
                     items:
                       type: object
-                      required: [plan, nombre, precio_mensual, titulos, titulo_adicional, identidad, endoso_o_aval,
+                      required: [plan, nombre, precio_mensual, precio_anual, titulos, titulo_adicional, identidad, endoso_o_aval,
                                  personas, plantillas, marca, api, lote, relacion, administracion]
                       properties:
                         plan: { type: string }
                         nombre: { type: string }
                         precio_mensual: { type: string }
-                        titulos: { type: [integer, 'null'] }
+                        precio_anual: { type: [string, 'null'], description: 'Un año, con los pagarés de 12 meses juntos (ADR-154).' }
+                        titulos: { type: [integer, 'null'], description: Títulos al mes. Pagando el año se reciben 12 veces estos. }
                         titulo_adicional: { type: string }
-                        identidad: { type: string }
-                        endoso_o_aval: { type: string }
+                        identidad: { type: string, description: Verificar a una persona con INE y rostro al firmar. }
+                        endoso_o_aval: { type: string, description: 'En desuso (ADR-154). Siempre 0.00: vienen incluidos.' }
                         personas: { type: [integer, 'null'] }
                         plantillas: { type: [integer, 'null'] }
                         marca: { type: boolean }
                         api: { type: boolean }
                         lote: { type: integer, minimum: 1, maximum: 200, description: 'Pagarés por firma al endosar o dar el cobro (ADR-143). 1 es de uno en uno.' }
                         relacion: { type: boolean, description: 'La relación de lo que recibiste, la de una fecha anterior y compartirla.' }
-                        administracion: { type: [integer, 'null'], description: Pagarés que le cobran otros y cuya administración ya cubre el plan. }
+                        administracion: { type: 'null', description: 'En desuso (ADR-152). Siempre null: la administración de cartera viene sin costo y sin límite.' }
+                  descuento: { type: string, description: 'Lo que se descuenta hoy al pagar un año (ADR-154). 0.00 si no hay nada.' }
                   paquetes:
                     type: array
+                    description: En desuso (ADR-154). Siempre vacía.
                     items:
                       type: object
                       required: [titulos, precio_unitario, precio]
@@ -3935,24 +4304,17 @@ paths:
     get:
       tags: [Organización]
       operationId: listarComplementos
-      summary: Lo que se puede agregar a tu plan, y lo que ya tienes
+      deprecated: true  # ADR-152
+      x-solo-sandbox: true  # ADR-163: producción nace sin ella
+      summary: Lo que se podía agregar a tu plan
       description: |
-        ADR-143. Hoy hay uno, `administracion`: límites, cobrado contra depositado, suplente, quien revise, reportes y dar el
-        cobro de hasta 200 pagarés en una firma. `datos` llega vacío donde todavía no se ofrece. Lo contrata el dueño de los pagarés que otro cobra, con cualquier plan o con su
-        bóveda sin costo. Ver quién cobra, quitarle el cobro y dárselo a otro, de uno en uno, no lo necesita. Se agrega con `comprar`.
-
-        ADR-144: cada mes se cobra por el máximo de pagarés que otros te cobraron a la vez. Antes de dar el cobro de más, pregunta
-        con `mas` cuánto sube el mes: `con_mas` lo dice, y cuántos caben sin que suba.
+        ADR-152. Ya no hay nada que agregar: la administración de cartera viene sin costo con cualquier plan y con la bóveda.
+        `datos` llega siempre vacío.
       security:
         - oauth2: [titulos:leer]
-      parameters:
-        - name: mas
-          in: query
-          description: Cuántos pagarés más piensas dar a cobrar.
-          schema: { type: integer, minimum: 1, maximum: 2000 }
       responses:
         '200':
-          description: Complementos. Los precios van en pesos, sin IVA.
+          description: Una lista vacía.
           content:
             application/json:
               schema:
@@ -3961,21 +4323,19 @@ paths:
                 properties:
                   moneda: { const: MXN }
                   propuesta: { type: boolean }
-                  datos:
-                    type: array
-                    items: { $ref: '#/components/schemas/Complemento' }
+                  datos: { type: array, maxItems: 0 }
         default: { $ref: '#/components/responses/Error' }
 
   /v1/organizacion/complementos/{complemento}:
     put:
       tags: [Organización]
       operationId: cambiarComplemento
+      deprecated: true  # ADR-152
+      x-solo-sandbox: true  # ADR-163: producción nace sin ella
       x-solo-persona: true
       x-autenticacion-reciente: true
-      summary: Quitar un complemento al terminar el mes, o dejarlo
-      description: |
-        ADR-143. Con `seguir: false` vale hasta que termina el mes. Antes de esa fecha, `seguir: true` lo deja. Al quitarlo, tus
-        límites dejan de avisar y ya no entran reportes; los que tienes se quedan, y a quien te cobra no se le mueve nada.
+      summary: Quitar o dejar lo que agregaste a tu plan
+      description: ADR-152. Contesta siempre 409, porque ya no hay complementos.
       security:
         - oauth2: [organizacion:administrar]
       parameters:
@@ -3995,12 +4355,36 @@ paths:
               properties:
                 seguir: { type: boolean }
       responses:
+        '409': { $ref: '#/components/responses/Error' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/organizacion/bitacora:
+    get:
+      tags: [Organización]
+      operationId: listarBitacora
+      summary: Quién hizo cada operación y quién descargó cada documento
+      description: |
+        ADR-165. Lo de tu organización, de lo más reciente a lo más viejo: cada operación que cambió algo y cada PDF o ZIP que se descargó, por
+        una persona o por un sistema. También lo que una persona quiso hacer y no pudo porque le falta el permiso (`resultado` 403). No se puede
+        editar ni borrar. Lo que hace quien entra con una liga (firmar, contestar) está en la historia del pagaré, no aquí. Empieza el día en que se encendió; lo anterior no está.
+      security:
+        - oauth2: [organizacion:administrar]
+      parameters:
+        - { name: recurso, in: query, schema: { type: string, maxLength: 64 }, description: 'Un folio, o el identificador de otra cosa (un aviso, un código de consulta).' }
+        - { name: persona, in: query, schema: { type: string, maxLength: 64 }, description: 'El `id` que da `listarPersonas`, o `sistema` para lo que hizo un cliente de API.' }
+        - { name: cursor, in: query, schema: { type: string } }
+        - { name: limite, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+      responses:
         '200':
-          description: Cómo quedó.
+          description: Una página.
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/Complemento' }
-        '409': { $ref: '#/components/responses/Error' }
+              schema:
+                type: object
+                required: [datos, siguiente_cursor]
+                properties:
+                  datos: { type: array, items: { $ref: '#/components/schemas/Acceso' } }
+                  siguiente_cursor: { type: [string, 'null'] }
         '422': { $ref: '#/components/responses/NoProcesable' }
         default: { $ref: '#/components/responses/Error' }
 
@@ -4386,6 +4770,7 @@ paths:
     post:
       tags: [Circulación]
       operationId: declararPagoPrevio
+      deprecated: true  # ADR-150
       summary: El deudor dice que ya le pagó a quien los tenía antes
       description: ADR-125. No registra ningún pago. Se les avisa a quien mandó el aviso y a quien tiene los pagarés.
       security: []
@@ -4482,7 +4867,7 @@ paths:
       description: |
         ADR-122. Por endosatario, del que tiene más por cobrar al que menos. Los saldos son de los vigentes y vencidos, por
         moneda. Con `relacion=recibidos`, por quién te los endosó, en `endosantes` (ADR-137). `recibidos` y `corte` piden un
-        plan desde Profesional o el complemento de administración (ADR-143); sin ellos, 403 con `type` terminado en `plan`.
+        plan desde Profesional (ADR-143); sin él, 403 con `type` terminado en `plan`.
       security:
         - oauth2: [titulos:leer]
       parameters:
@@ -4924,6 +5309,7 @@ paths:
               required: [plan, nombre, correo]
               properties:
                 plan: { enum: [inicio, profesional, institucional] }
+                periodo: { enum: [mes, anio], default: mes, description: 'Cómo se paga (ADR-154). `anio` cuesta diez meses y trae juntos los pagarés de doce.' }
                 nombre: { type: string, minLength: 3, maxLength: 120 }
                 correo: { type: string, format: email }
       responses:
@@ -4980,6 +5366,7 @@ paths:
               required: [plan]
               properties:
                 plan: { enum: [inicio, profesional, institucional] }
+                periodo: { enum: [mes, anio], default: mes, description: 'Cómo se paga (ADR-154). `anio` cuesta diez meses y trae juntos los pagarés de doce.' }
       responses:
         '200':
           description: Contratación con el plan nuevo.
@@ -5084,6 +5471,7 @@ paths:
                 curp: { type: string, description: Obligatoria en producción. }
                 nombre: { type: string, minLength: 3, maxLength: 120, description: Sólo para corregir el que diste al contratar. }
                 correo_representante: { type: string, format: email, description: Del representante legal que firmó. Puede ser el mismo. }
+                permiso: { type: string, pattern: '^[0-9a-f]{64}$', description: 'La `huella` de `identidad.permiso`, cuando la persona lo autoriza (ADR-176). Sin él, 422.' }
       responses:
         '200':
           description: Contratación con la verificación abierta.
@@ -5153,12 +5541,17 @@ paths:
       operationId: comprar
       x-solo-persona: true
       x-autenticacion-reciente: true
-      summary: Comprar un paquete de títulos, subir de plan o agregar un complemento
+      summary: Comprar pagarés sueltos, verificaciones o un plan
       description: |
         ADR-098. Sólo una persona. Manda a la persona a `url_pago`. Lo comprado se entrega cuando la pasarela confirma. Al
-        subir de plan se paga la diferencia del mes y los títulos incluidos del plan nuevo valen desde ese momento. Un
-        complemento (ADR-143) se paga por lo que queda del mes; lo puede agregar también quien tiene su bóveda sin plan. El
-        importe lo da antes `listarComplementos`, en `al_agregar`.
+        subir de plan se paga la diferencia del mes y los títulos incluidos del plan nuevo valen desde ese momento.
+
+        **Sin plan (ADR-153).** Con `paquete`, `titulos` es cuántos pagarés sueltos y `verificaciones` a cuántas personas se va a verificar
+        con INE y rostro al firmar (ADR-154): cada uno hasta `sueltos.maximo` de `obtenerPlan`, y al menos uno de los dos. Valen 12 meses.
+        Con `plan` se paga el mes completo. La primera vez hace falta `verificarIdentidadOrganizacion`; sin ella responde 409.
+
+        **El año (ADR-154).** Con `plan` y `periodo: anio` se pagan diez meses y se reciben juntos los pagarés de doce. Sirve también para pasar al
+        año el plan que ya tienes: se descuenta lo que dice `descuento` de `listarPlanes`. Con un plan ya no se venden paquetes (409).
       security:
         - oauth2: [organizacion:administrar]
       parameters:
@@ -5173,10 +5566,15 @@ paths:
               additionalProperties: false
               required: [concepto, metodo]
               properties:
-                concepto: { enum: [paquete, plan, complemento] }
-                titulos: { type: integer, description: Con `paquete`. Uno de los de `listarPlanes`. }
+                concepto: { enum: [paquete, plan] }
+                titulos: { type: integer, minimum: 0, description: 'Con `paquete`: cuántos pagarés sueltos.' }
+                verificaciones: { type: integer, minimum: 0, description: 'Con `paquete`: a cuántas personas se va a verificar (ADR-154).' }
+                volver_a:
+                  type: string
+                  pattern: '^/(?!/)[A-Za-z0-9/_?=&.-]{0,300}$'
+                  description: A qué pantalla de la consola regresa la persona después de pagar. Sin él, a su plan.
                 plan: { enum: [inicio, profesional, institucional] }
-                complemento: { enum: [administracion], description: Con `complemento`. }
+                periodo: { enum: [mes, anio], default: mes, description: 'Cómo se paga (ADR-154). `anio` cuesta diez meses y trae juntos los pagarés de doce.' }
                 metodo: { enum: [spei, tarjeta] }
       responses:
         '201':
@@ -5184,6 +5582,59 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Cobro' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/NoProcesable' }
+        default: { $ref: '#/components/responses/Error' }
+
+  /v1/organizacion/identidad:
+    get:
+      tags: [Organización]
+      operationId: obtenerIdentidadOrganizacion
+      summary: Si ya se verificó la identidad de quien administra
+      description: |
+        ADR-153. Quien sólo tiene su bóveda la necesita una vez, antes de su primera compra. A quien contrató un plan se le verificó al
+        contratar. No dice de quién es ni su CURP.
+      security:
+        - oauth2: [organizacion:administrar]
+      responses:
+        '200':
+          description: En qué va.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/IdentidadOrganizacion' }
+        default: { $ref: '#/components/responses/Error' }
+    post:
+      tags: [Organización]
+      operationId: verificarIdentidadOrganizacion
+      x-solo-persona: true
+      summary: Verificar la identidad de quien administra
+      description: |
+        ADR-153. Sólo una persona, sobre ella misma. Mándala a `url`: ahí toma su INE y su rostro. No tiene costo. Hay tres intentos. Titula
+        guarda su CURP y si el nombre coincide; no guarda su foto ni su INE. En el sandbox no se manda `curp`: se usa una identidad de ejemplo.
+      security:
+        - oauth2: [organizacion:administrar]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [nombre]
+              properties:
+                nombre: { type: string, minLength: 3, maxLength: 120, description: 'Nombre y apellidos, como en su INE.' }
+                curp: { type: string, pattern: '^[A-Z0-9]{18}$' }
+                permiso: { type: string, pattern: '^[0-9a-f]{64}$', description: 'La `huella` de `permiso`, cuando la persona lo autoriza (ADR-176). Sin él, 422.' }
+                volver_a:
+                  type: string
+                  pattern: '^/(?!/)[A-Za-z0-9/_?=&.-]{0,300}$'
+                  description: A qué pantalla de la consola regresa al terminar.
+      responses:
+        '200':
+          description: En proceso.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/IdentidadOrganizacion' }
         '409': { $ref: '#/components/responses/Error' }
         '422': { $ref: '#/components/responses/NoProcesable' }
         default: { $ref: '#/components/responses/Error' }
@@ -5682,7 +6133,7 @@ webhooks:
       requestBody:
         content:
           application/json:
-            schema: { $ref: '#/components/schemas/Aviso' }
+            schema: { $ref: '#/components/schemas/AvisoEntregado' }
       responses:
         '200':
           description: Recibido.
@@ -5772,6 +6223,11 @@ components:
         de la aplicación consola, de la misma persona y del mismo inicio de sesión que el token de acceso
         (`at_hash`), y lee de él `auth_time` y `amr`. No se guarda ni se registra. Los sistemas no lo mandan.
       schema: { type: string, maxLength: 8192 }
+    CambioId:
+      name: cambio_id
+      in: path
+      required: true
+      schema: { type: string, pattern: '^cb_[0-9A-HJKMNP-TV-Z]{26}$' }
     IdempotencyKey:
       name: Idempotency-Key
       in: header
@@ -5860,7 +6316,7 @@ components:
       type: object
       required: [monto, moneda]
       properties:
-        monto: { type: string, pattern: '^-?[0-9]+\\.[0-9]{2}$' }
+        monto: { type: string, pattern: '^-?[0-9]+\.[0-9]{2}$' }
         moneda: { type: string }
 
     CarteraResumen:
@@ -5953,57 +6409,71 @@ components:
       description: '`cerca` desde 80% del límite, `alcanzado` al llegar; null si falta más o no hay límite.'
       enum: [cerca, alcanzado, null]
 
-    Complemento:
-      type: object
-      required: [complemento, nombre, activo, como, desde, hasta, pagares, incluidos, tramos, mensual, al_agregar, con_mas]
+    PermisoIdentidad:
+      type: [object, 'null']
+      description: |
+        ADR-176. Lo que la persona tiene que leer y autorizar antes de tomar su INE y su rostro. Enséñalo completo, sin la casilla marcada, y manda
+        `huella` en `permiso` al abrir la verificación. Null si ya lo dio o si no falta verificar nada.
+      required: [version, huella, titulo, puntos, casilla, aviso_privacidad]
       properties:
-        complemento: { enum: [administracion] }
-        nombre: { type: string }
-        activo: { type: boolean }
-        como:
-          enum: [complemento, plan, sin_tope, null]
-          description: |
-            Por qué lo tienes. `plan`: tu plan cubre hasta `incluidos`. `sin_tope`: tu organización no tiene límites, como en el
-            sandbox sin plan. Null si no lo tienes.
-        desde: { type: [string, 'null'], format: date-time, description: Cuándo lo agregaste. }
-        hasta: { type: [string, 'null'], format: date-time, description: Si pediste quitarlo, cuándo termina. }
-        pagares: { type: integer, minimum: 0, description: Los que hoy te cobran otros por encargo tuyo. }
-        incluidos: { type: [integer, 'null'], description: Los que ya cubre tu plan. Null es sin límite. }
-        tramos:
+        version: { type: string }
+        huella: { type: string, pattern: '^[0-9a-f]{64}$', description: SHA-256 del texto. Titula guarda el texto que se autorizó y la hora. }
+        titulo: { type: string }
+        puntos:
           type: array
           items:
             type: object
-            required: [hasta, precio]
+            required: [titulo, texto]
             properties:
-              hasta: { type: integer, minimum: 1 }
-              precio: { type: string, description: Al mes. }
-        mensual:
-          type: string
-          description: |
-            Un mes completo con los pagarés de hoy, descontando lo que cubre tu plan. Cada mes se cobra el tramo del máximo que te
-            cobraron a la vez (ADR-144); si no te cobraron ninguno, no se cobra.
-        al_agregar:
-          type: [object, 'null']
-          description: Lo que se paga hoy por agregarlo. Null si no hace falta o ya lo tienes.
-          required: [importe, dias]
-          properties:
-            importe: { type: string }
-            dias: { type: integer, minimum: 1, maximum: 31, description: Los que quedan del mes, contando hoy. }
-        con_mas:
-          type: [object, 'null']
-          description: Qué pasa este mes si das el cobro de `mas` pagarés. Null si no lo preguntas o si no pagas el complemento.
-          required: [pagares, hasta, importe, sube, caben]
-          properties:
-            pagares: { type: integer, minimum: 1, description: Los que te cobrarían. }
-            hasta: { type: integer, minimum: 1, description: El tramo que les toca. }
-            importe: { type: string, description: Lo que se cobraría por el mes. }
-            sube: { type: string, description: 'Cuánto más que hoy. La diferencia va en la siguiente mensualidad.' }
-            caben: { type: integer, minimum: 0, description: Cuántos más puedes dar sin que el mes suba. }
+              titulo: { type: string }
+              texto: { type: string }
+        casilla: { type: string }
+        aviso_privacidad: { type: string, format: uri }
+
+    IdentidadOrganizacion:
+      type: object
+      required: [estado, url, nombre_distinto, intentos_restantes, permiso]
+      properties:
+        permiso: { $ref: '#/components/schemas/PermisoIdentidad' }
+        estado: { enum: [pendiente, en_proceso, verificada, fallida] }
+        url: { type: [string, 'null'], description: 'A dónde ir mientras está `en_proceso`. Sólo se le da a la persona que la abrió.' }
+        nombre_distinto: { type: boolean, description: 'Falló sólo porque el nombre no es el de la identificación.' }
+        intentos_restantes: { type: integer, minimum: 0 }
 
     PlanOrganizacion:
       type: object
-      required: [plan, nombre, estado, desde, incluye]
+      required: [plan, nombre, estado, desde, incluye, precios, sueltos, periodo, hasta]
       properties:
+        sueltos:
+          description: ADR-153. Los pagarés que compró sin plan. Null si tiene un plan, o si en el sandbox no tiene límites.
+          oneOf:
+            - { type: 'null' }
+            - type: object
+              required: [libres, precio, maximo, vence, verificaciones]
+              properties:
+                libres: { type: integer, minimum: 0, description: Los que puede emitir hoy. Ya no cuenta los que esperan firma. }
+                precio: { type: string, description: 'Cada uno, en pesos y sin IVA.' }
+                maximo: { type: integer, minimum: 1, description: Cuántos se compran a la vez. }
+                vence: { type: [string, 'null'], format: date-time, description: Cuándo vence el primero de los que le quedan. }
+                verificaciones:
+                  type: object
+                  description: ADR-154. A cuántas personas puede verificar con INE y rostro al firmar.
+                  required: [libres, precio, vence]
+                  properties:
+                    libres: { type: integer, minimum: 0, description: Ya no cuenta a quienes les falta firmar. }
+                    precio: { type: string, description: 'Cada una, en pesos y sin IVA.' }
+                    vence: { type: [string, 'null'], format: date-time }
+        precios:
+          description: Lo que tu plan cobra aparte, en pesos y sin IVA. Null sin plan; los de quien compra sueltos están en `sueltos`.
+          oneOf:
+            - { type: 'null' }
+            - type: object
+              required: [titulo_adicional, identidad]
+              properties:
+                titulo_adicional: { type: string, description: Cada pagaré que pase de los incluidos. }
+                identidad: { type: string, description: 'Cada persona verificada con INE y rostro, cuando firma.' }
+        periodo: { enum: [mes, anio, null], description: Cómo se paga el plan (ADR-154). }
+        hasta: { type: [string, 'null'], format: date-time, description: Hasta cuándo está pagado, si se paga por año. }
         plan: { type: [string, 'null'] }
         nombre: { type: [string, 'null'] }
         estado:
@@ -6014,14 +6484,14 @@ components:
           type: [object, 'null']
           required: [titulos, personas, plantillas, marca, api, lote, relacion, administracion]
           properties:
-            titulos: { type: [integer, 'null'], description: Títulos al mes. }
+            titulos: { type: [integer, 'null'], description: Títulos al mes o, si se paga por año, en el año. }
             personas: { type: [integer, 'null'] }
             plantillas: { type: [integer, 'null'] }
             marca: { type: boolean }
             api: { type: boolean }
             lote: { type: integer, minimum: 1, maximum: 200, description: 'Pagarés por firma al endosar o dar el cobro (ADR-143). 1 es de uno en uno.' }
             relacion: { type: boolean, description: 'La relación de lo que recibiste, la de una fecha anterior y compartirla.' }
-            administracion: { type: [integer, 'null'], description: Pagarés que le cobran otros y cuya administración ya cubre el plan. }
+            administracion: { type: 'null', description: 'En desuso (ADR-152). Siempre null: la administración de cartera viene sin costo y sin límite.' }
 
     Importes:
       type: object
@@ -6032,27 +6502,69 @@ components:
         iva: { type: string }
         total: { type: string }
 
+    Acceso:
+      type: object
+      required: [id, operacion, recurso, pagare, persona, cliente_api, resultado, ocurrido_en]
+      properties:
+        id: { type: string }
+        operacion: { type: string, description: 'El nombre de la operación en esta especificación, por ejemplo `descargarExpediente`.' }
+        recurso: { type: [string, 'null'], description: El folio o el identificador sobre el que se hizo. }
+        pagare:
+          description: De qué pagaré se trata. Null si no es de uno, o si tu organización ya no lo puede ver.
+          oneOf:
+            - type: object
+              required: [deudor, importe]
+              properties:
+                deudor: { type: string, description: El primer suscriptor. }
+                importe: { $ref: './schemas/titulo-pagare.schema.json#/$defs/dinero' }
+            - type: 'null'
+        persona: { type: [string, 'null'], description: Null si lo hizo un sistema. }
+        cliente_api: { type: string, description: Con qué cliente de la API entró. }
+        resultado: { type: integer, description: 'Lo que contestó la API (HTTP). De los rechazos, sólo el de una persona sin permiso: 403.' }
+        ocurrido_en: { type: string, format: date-time }
+
     Cobro:
       type: object
-      required: [id, concepto, plan, titulos, complemento, metodo, estado, pasarela, importes, url_pago, creado_en, resuelto_en]
+      required: [id, concepto, plan, periodo, titulos, verificaciones, descuento, complemento, metodo, estado, pasarela, importes, url_pago, transferencia,
+                 creado_en, resuelto_en]
       properties:
         id: { type: string }
         concepto: { enum: [contratacion, paquete, plan, complemento] }
         plan: { type: [string, 'null'] }
+        periodo: { enum: [mes, anio, null], description: De un plan (ADR-154). }
         titulos: { type: [integer, 'null'] }
-        complemento: { enum: [administracion, null] }
+        verificaciones: { type: [integer, 'null'], description: Compradas con los pagarés sueltos (ADR-154). }
+        descuento: { type: [string, 'null'], description: 'Lo que ya se restó en `importes`, al pagar un año (ADR-154).' }
+        complemento: { enum: [administracion, null], description: 'Sólo en compras anteriores a ADR-152.' }
         metodo: { enum: [spei, tarjeta] }
-        estado: { enum: [pendiente, pagado, rechazado, sustituido] }
+        estado:
+          enum: [pendiente, pagado, rechazado, sustituido, por_devolver]
+          description: |
+            Un pago por SPEI puede llegar cuando ese cobro ya se había cambiado por otro. Si lo que pagó todavía se le puede dar, se entrega y
+            queda `pagado`. Si no, `por_devolver`: Titula regresa el dinero.
         pasarela: { type: string, description: En el sandbox es `simulada` y no mueve dinero. }
         importes: { $ref: '#/components/schemas/Importes' }
         url_pago: { type: [string, 'null'], description: Página de la pasarela. Null cuando ya se resolvió. }
+        transferencia:
+          description: |
+            ADR-173. A dónde transferir `importes.total`, para enseñarlo sin mandar a la persona a otra página. Null con tarjeta, cuando ya se
+            resolvió, y en cobros anteriores.
+          oneOf:
+            - type: object
+              required: [clabe, banco, referencia]
+              properties:
+                clabe: { type: string, pattern: '^[0-9]{18}$', description: 'En el sandbox son dieciocho ceros: no mandes dinero.' }
+                banco: { type: string }
+                referencia: { type: string, description: Lo que se escribe en el concepto. }
+            - type: 'null'
         creado_en: { type: string, format: date-time }
         resuelto_en: { type: [string, 'null'] }
 
     Recuperacion:
       type: object
-      required: [estado, empresa, url, ultimo_intento_fallido, intentos_restantes, disponible_en]
+      required: [estado, empresa, url, ultimo_intento_fallido, intentos_restantes, disponible_en, permiso]
       properties:
+        permiso: { $ref: '#/components/schemas/PermisoIdentidad' }
         estado:
           enum: [identidad, en_verificacion, espera, lista, terminada, detenida, vencida]
           description: |
@@ -6279,10 +6791,8 @@ components:
         titulos: { type: integer, minimum: 0 }
         por_cobrar: { $ref: '#/components/schemas/SaldosPorMoneda' }
         administracion:
-          type: boolean
-          description: |
-            Si el dueño lleva su administración en Titula: por su plan o con el complemento (ADR-143). Sin ella, lo de abajo va
-            en null y sólo se ve quién cobra, cuántos son y cuánto suman.
+          const: true
+          description: En desuso (ADR-152). Siempre true, porque ya no depende de un plan.
         cobrado:
           description: Lo que anotó quien cobra en el mes en curso. Null para el suplente.
           oneOf:
@@ -6784,7 +7294,7 @@ components:
           minimum: 1
           description: Cuántos caben en una firma con tu plan (ADR-143). Si pueden ir más, arma varios lotes.
         costo:
-          description: Lo que cuestan los que pueden, según tu plan, en pesos. Null si tu organización no tiene plan.
+          description: En desuso (ADR-154). Siempre null, porque endosar viene incluido.
           oneOf:
             - { type: 'null' }
             - type: object
@@ -6798,8 +7308,9 @@ components:
     LoteEndoso:
       type: object
       required: [id, numero, estado, relacion, clase, motivo, endosante, endosatario, sin_responsabilidad, lugar, creado_en, vence, cerrado_en,
-                 totales, firmados, cobranza, cambio, hash_lista]
+                 totales, firmados, cobranza, cambio, hash_lista, representante]
       properties:
+        representante: { type: [string, 'null'], description: 'El nombre de quien firma por el endosante, si se dijo al armarlo. Sólo lo ve quien lo armó.' }
         cambio:
           description: ADR-141. Si con este lote alguien dejó de cobrar los pagarés. Null en los demás.
           oneOf:
@@ -6975,8 +7486,9 @@ components:
         identidad:
           type: [object, 'null']
           description: De quien va a administrar la cuenta (ADR-103). null hasta que se firma el contrato.
-          required: [estado, url, nombre_distinto, intentos_restantes]
+          required: [estado, url, nombre_distinto, intentos_restantes, permiso]
           properties:
+            permiso: { $ref: '#/components/schemas/PermisoIdentidad' }
             estado: { enum: [pendiente, en_proceso, verificada, fallida] }
             url: { type: [string, 'null'], description: Página del proveedor. Sólo en proceso. }
             nombre_distinto: { type: boolean, description: El último intento falló sólo porque el nombre no es el de su identificación (ADR-104). }
@@ -7003,20 +7515,32 @@ components:
 
     ConsumoOrganizacion:
       type: object
-      required: [mes, moneda, plan, precio_mensual, titulos, identidades_verificadas, endosos_y_avales, cargos, total_cargos,
+      required: [mes, moneda, plan, precio_mensual, periodo, titulos, identidades_verificadas, endosos_y_avales, cargos, total_cargos,
                  complementos, total_complementos, tope_gasto, paquetes]
       properties:
         mes: { type: string }
         moneda: { const: MXN }
         plan: { type: [string, 'null'], description: El último plan que valió en el mes. }
-        precio_mensual: { type: [string, 'null'], description: Lo que cuesta ese plan al mes. No va en `cargos`. }
+        precio_mensual: { type: [string, 'null'], description: 'Lo que ese plan cobra ese mes. No va en `cargos`. 0.00 si se pagó por año.' }
+        periodo:
+          description: ADR-154. En qué van los pagarés incluidos en el plan. El mes o, si se paga por año, el año que corre. Null sin plan.
+          oneOf:
+            - { type: 'null' }
+            - type: object
+              required: [tipo, desde, hasta, incluidos, usados]
+              properties:
+                tipo: { enum: [mes, anio] }
+                desde: { type: string, format: date-time }
+                hasta: { type: string, format: date-time, description: El primer instante que ya no cuenta. }
+                incluidos: { type: [integer, 'null'] }
+                usados: { type: integer, minimum: 0 }
         titulos:
           type: object
           required: [emitidos, incluidos, del_plan, de_paquete, adicionales, sin_plan, en_firma, alerta]
           properties:
             emitidos: { type: integer, minimum: 0 }
-            incluidos: { type: [integer, 'null'], description: Los que incluye el plan al mes. }
-            del_plan: { type: integer, minimum: 0 }
+            incluidos: { type: [integer, 'null'], description: Los que incluye el plan en el `periodo`. }
+            del_plan: { type: integer, minimum: 0, description: Los de este mes que salieron de los incluidos. }
             de_paquete: { type: integer, minimum: 0 }
             adicionales: { type: integer, minimum: 0 }
             sin_plan: { type: integer, minimum: 0, description: Emitidos antes de tener plan. No se cobran. }
@@ -7030,25 +7554,24 @@ components:
             type: object
             required: [concepto, cantidad, precio_unitario, importe]
             properties:
-              concepto: { enum: [titulo_adicional, identidad_verificada, endoso_o_aval] }
+              concepto: { enum: [titulo_adicional, identidad_verificada] }
               cantidad: { type: integer, minimum: 1 }
               precio_unitario: { type: string }
               importe: { type: string }
         total_cargos: { type: string }
         complementos:
           type: array
-          description: Lo que se cobra en el mes por lo que agregaste a tu plan (ADR-143). No va en `cargos`.
+          description: |
+            Lo que se pagó aparte ese mes por la administración de cartera, cuando se vendía así. Desde ADR-152 los meses nuevos
+            llegan vacíos. No va en `cargos`.
           items:
             type: object
-            required: [complemento, pagares, maximo_en, hasta, desde, al_empezar, importe]
+            required: [complemento, pagares, desde, importe]
             properties:
               complemento: { enum: [administracion] }
-              pagares: { type: integer, minimum: 0, description: El máximo que otros te cobraron a la vez en el mes (ADR-144). }
-              maximo_en: { type: [string, 'null'], format: date, description: El primer día que fueron tantos. Null si no hubo ninguno. }
-              hasta: { type: integer, minimum: 1, description: El tramo que les toca. }
+              pagares: { type: integer, minimum: 0, description: Los que otros te cobraban al pagarla. }
               desde: { type: string, format: date }
-              al_empezar: { type: string, description: 'Lo que tocaba al empezar el mes, o lo que pagaste al agregarlo.' }
-              importe: { type: string, description: 'Lo que se cobra por el mes. Lo que pasa de `al_empezar` va en la siguiente mensualidad.' }
+              importe: { type: string }
         total_complementos: { type: string }
         tope_gasto: { $ref: '#/components/schemas/TopeGasto' }
         paquetes:
@@ -7408,6 +7931,243 @@ components:
             properties:
               firmante: { type: string, pattern: '^/(suscriptores/[0-9]|avalistas/[0-9]/firmante)$' }
               lectura: { type: string, pattern: '^lp_[0-9A-HJKMNP-TV-Z]{26}$' }
+
+    EstadoCambio:
+      type: string
+      enum: [por_aprobar, en_firma, por_devolver, por_confirmar, hecho, sin_efecto]
+      description: |
+        ADR-151. `por_aprobar`: espera a otra persona de tu organización (ADR-155). `en_firma`: falta alguna firma. `por_devolver` y `por_confirmar` sólo existen al pasar del papel: ya firmaron todos y falta
+        que devuelvas el papel, o que el deudor confirme que lo tiene. `hecho`: los nuevos nacieron y los anteriores se cancelaron.
+        `sin_efecto`: se retiró o venció el plazo para firmar.
+
+    CrearCambio:
+      type: object
+      additionalProperties: false
+      required: [nuevos]
+      oneOf:
+        - required: [anteriores]
+        - required: [papel, suscriptores, vencimiento, lugar_pago, plantilla_id]
+      properties:
+        anteriores:
+          type: array
+          minItems: 1
+          maxItems: 25
+          uniqueItems: true
+          items: { type: string, pattern: '^TT-[0-9A-HJKMNP-TV-Z]{26}$' }
+        papel:
+          type: object
+          additionalProperties: false
+          required: [importe, fecha_suscripcion, tengo_el_original, sin_endosos]
+          description: El pagaré en papel. Titula no lo ve; deja constancia de lo que declaras.
+          properties:
+            importe: { $ref: './schemas/titulo-pagare.schema.json#/$defs/dinero' }
+            fecha_suscripcion: { type: string, format: date }
+            tengo_el_original: { type: boolean, const: true }
+            sin_endosos: { type: boolean, const: true, description: No se lo has endosado a nadie. }
+        nuevos:
+          type: array
+          minItems: 1
+          maxItems: 10
+          items:
+            type: object
+            additionalProperties: false
+            required: [importe]
+            properties:
+              importe: { $ref: './schemas/titulo-pagare.schema.json#/$defs/dinero' }
+              beneficiario:
+                description: A la orden de quién sale. Si falta, de quien los tiene hoy.
+                $ref: './schemas/titulo-pagare.schema.json#/$defs/persona'
+              beneficiario_cliente_id:
+                type: string
+                description: Sólo si esa empresa tiene más de una cuenta en Titula, como en `endosarTitulo` (ADR-120).
+              vencimiento:
+                description: Si falta, el del cambio o el del anterior.
+                $ref: './schemas/titulo-pagare.schema.json#/$defs/vencimiento'
+              referencia_externa: { type: string, maxLength: 128 }
+              metadatos:
+                type: object
+                maxProperties: 20
+                additionalProperties: { type: string, maxLength: 500 }
+        vencimiento: { $ref: './schemas/titulo-pagare.schema.json#/$defs/vencimiento' }
+        intereses:
+          description: Null si los nuevos no pactan intereses.
+          oneOf:
+            - type: 'null'
+            - $ref: './schemas/titulo-pagare.schema.json#/$defs/intereses'
+        lugar_pago: { $ref: './schemas/titulo-pagare.schema.json#/$defs/domicilio' }
+        lugar_suscripcion: { type: string, minLength: 2, maxLength: 200 }
+        suscriptores:
+          type: array
+          minItems: 1
+          maxItems: 10
+          description: Los mismos de los anteriores, por RFC o CURP. Mándalos si cambió quién firma por la empresa.
+          items: { $ref: './schemas/titulo-pagare.schema.json#/$defs/firmante' }
+        avalistas:
+          type: array
+          maxItems: 10
+          items: { $ref: './schemas/titulo-pagare.schema.json#/$defs/aval' }
+        plantilla_id: { type: string, description: 'Si falta, la del anterior en su versión vigente.' }
+        expira_en: { type: string, format: date-time, description: Hasta cuándo se pueden firmar; máximo 30 días. Si falta, 30. }
+        representaciones:
+          type: array
+          maxItems: 20
+          description: Como en `crearTitulo` (ADR-112). Valen para todos los nuevos.
+          items: { type: object }
+        procedencias:
+          type: array
+          maxItems: 30
+          description: Como en `crearTitulo` (ADR-057). Valen para todos los nuevos.
+          items: { $ref: '#/components/schemas/Procedencia' }
+
+    Cambio:
+      type: object
+      required: [id, estado, aprobacion, creado_en, expira_en, anteriores, papel, nuevos, total, firmas]
+      properties:
+        id: { type: string, pattern: '^cb_[0-9A-HJKMNP-TV-Z]{26}$' }
+        estado: { $ref: '#/components/schemas/EstadoCambio' }
+        aprobacion:
+          description: ADR-155. Null si no hace falta que otra persona lo apruebe.
+          oneOf:
+            - type: 'null'
+            - type: object
+              required: [pedido_por, aprobado_por, aprobado_en]
+              properties:
+                pedido_por: { type: [string, 'null'], description: La persona que lo pidió. Null si fue un sistema. }
+                aprobado_por: { type: [string, 'null'] }
+                aprobado_en: { type: [string, 'null'], format: date-time }
+        creado_en: { type: string, format: date-time }
+        expira_en: { type: string, format: date-time }
+        anteriores:
+          type: array
+          items:
+            type: object
+            required: [folio, importe, saldo, estado, cobran]
+            properties:
+              folio: { type: string }
+              importe: { $ref: './schemas/titulo-pagare.schema.json#/$defs/dinero' }
+              saldo:
+                description: Lo que faltaba al pedir el cambio.
+                $ref: './schemas/titulo-pagare.schema.json#/$defs/dinero'
+              estado: { $ref: '#/components/schemas/EstadoTitulo' }
+              cobran:
+                type: array
+                description: Quienes lo cobran por encargo. Su encargo termina con el cambio.
+                items: { type: string }
+        papel:
+          oneOf:
+            - type: 'null'
+            - type: object
+              required: [importe, fecha_suscripcion, devuelto_en, confirmado_en]
+              properties:
+                importe: { $ref: './schemas/titulo-pagare.schema.json#/$defs/dinero' }
+                fecha_suscripcion: { type: string, format: date }
+                devuelto_en: { type: [string, 'null'], format: date-time }
+                confirmado_en: { type: [string, 'null'], format: date-time }
+        nuevos:
+          type: array
+          items:
+            type: object
+            required: [folio, importe, a_la_orden_de, vencimiento, estado, tuyo]
+            properties:
+              folio: { type: string }
+              importe: { $ref: './schemas/titulo-pagare.schema.json#/$defs/dinero' }
+              a_la_orden_de:
+                type: object
+                required: [nombre, rfc]
+                properties:
+                  nombre: { type: string }
+                  rfc: { type: [string, 'null'] }
+              vencimiento: { $ref: './schemas/titulo-pagare.schema.json#/$defs/vencimiento' }
+              estado:
+                description: El de hoy si es tuyo o si no ha nacido. De uno que nació a la orden de otro, null.
+                oneOf:
+                  - type: 'null'
+                  - $ref: '#/components/schemas/EstadoTitulo'
+              tuyo: { type: boolean, description: Sale a tu nombre. }
+        total: { $ref: './schemas/titulo-pagare.schema.json#/$defs/dinero' }
+        firmas:
+          type: array
+          items:
+            type: object
+            required: [firmante_id, rol, nombre, firmados, de, firmada_en]
+            properties:
+              firmante_id: { type: string, description: El mismo en todos los nuevos. }
+              rol: { type: string, enum: [suscriptor, aval] }
+              nombre: { type: string }
+              firmados: { type: integer, description: Cuántos de los nuevos ya firmó. }
+              de: { type: integer }
+              firmada_en: { type: [string, 'null'], format: date-time, description: Cuando terminó de firmarlos todos. }
+
+    PapelDevuelto:
+      type: object
+      required: [quien, deudor, papel, nuevos, confirmado_en]
+      properties:
+        quien: { type: string, description: Quien dice que lo devolvió. }
+        deudor: { type: string }
+        papel:
+          type: object
+          required: [importe, fecha_suscripcion]
+          properties:
+            importe: { $ref: './schemas/titulo-pagare.schema.json#/$defs/dinero' }
+            fecha_suscripcion: { type: string, format: date }
+        nuevos:
+          type: array
+          items:
+            type: object
+            required: [folio, importe]
+            properties:
+              folio: { type: string }
+              importe: { $ref: './schemas/titulo-pagare.schema.json#/$defs/dinero' }
+        confirmado_en: { type: [string, 'null'], format: date-time }
+
+    PorDevolver:
+      type: object
+      required: [titulos, vigentes, vencidos, importe, datos, faltan]
+      properties:
+        titulos: { type: integer, description: Cuántos le cobra hoy. }
+        vigentes: { type: integer }
+        vencidos: { type: integer, description: Ya vencieron y no se han devuelto. }
+        importe:
+          type: array
+          description: Lo que dicen los pagarés, por moneda. No es lo que falta por cobrar.
+          items: { $ref: './schemas/titulo-pagare.schema.json#/$defs/dinero' }
+        faltan: { type: integer }
+        datos:
+          type: array
+          items:
+            type: object
+            required: [folio, deudores, importe, vencimiento, vencido, pide_cancelar, en_cobro]
+            properties:
+              folio: { type: string }
+              deudores:
+                type: array
+                items:
+                  type: object
+                  required: [tipo, nombre, rfc]
+                  properties:
+                    tipo: { type: string, enum: [fisica, moral] }
+                    nombre: { type: string }
+                    rfc: { type: [string, 'null'] }
+              importe: { $ref: './schemas/titulo-pagare.schema.json#/$defs/dinero' }
+              vencimiento: { $ref: './schemas/titulo-pagare.schema.json#/$defs/vencimiento' }
+              vencido: { type: boolean }
+              pide_cancelar:
+                description: Quien lo cobra dice que ya se liquidó y espera a que el dueño lo resuelva.
+                oneOf:
+                  - type: 'null'
+                  - type: object
+                    required: [en, pagado_el, pidio]
+                    properties:
+                      en: { type: string, format: date-time }
+                      pagado_el: { type: [string, 'null'], format: date }
+                      pidio:
+                        oneOf:
+                          - type: 'null'
+                          - type: object
+                            properties:
+                              caracter: { type: string }
+                              nombre: { type: string }
+              en_cobro: { type: [string, 'null'], format: date-time, description: Cuándo dijo quien lo cobra que no se ha pagado y lo sigue cobrando. }
 
     RevisionFolio:
       type: object
@@ -7810,6 +8570,16 @@ components:
                 motivo: { type: string, enum: [resolucion_judicial, pago_total, acuerdo_partes] }
                 referencia: { type: [string, 'null'] }
                 organo: { type: [string, 'null'], description: Sólo por resolución judicial. }
+                pagado_el: { type: [string, 'null'], format: date, description: 'Por pago total, qué día se liquidó (ADR-150).' }
+                pidio:
+                  description: ADR-150. Con qué carácter la pidió y a nombre de quién. `procurador` es quien lo cobra por encargo.
+                  oneOf:
+                    - type: 'null'
+                    - type: object
+                      required: [caracter, nombre]
+                      properties:
+                        caracter: { type: string, enum: [tenedor, procurador, acreedor_prendario] }
+                        nombre: { type: string }
                 solicitada_por:
                   type: [string, 'null']
                   description: |
@@ -7822,18 +8592,33 @@ components:
                     properties:
                       hash: { $ref: './schemas/titulo-pagare.schema.json#/$defs/hash' }
                       tipo: { $ref: '#/components/schemas/TipoDocumento' }
+        lote_por_firmar:
+          description: |
+            Sólo en `obtenerTitulo`: el lote tuyo que incluye este pagaré y que falta firmar (ADR-123). Mientras esté ahí no admite otro
+            endoso ni un cambio: se firma o se retira el lote.
+          oneOf:
+            - type: 'null'
+            - type: object
+              required: [id, numero, clase, endosatario]
+              properties:
+                id: { type: string }
+                numero: { type: string }
+                clase: { type: string }
+                endosatario: { type: [string, 'null'], description: Para quién es. }
         sustitucion_en_curso:
           description: |
+            Con `cambio`, el pagaré está en un cambio sin terminar (ADR-151) y `folio` es el primero de los nuevos.
             Pagaré nuevo, todavía en borrador, que sustituirá a éste (ADR-040). Mientras exista, el título no admite
             endosos ni avales posteriores; al emitirse el nuevo, éste se cancela por sustitución y el campo vuelve a
             `null`. Si el borrador se anula, la sustitución termina y el título vuelve a circular.
           oneOf:
             - type: 'null'
             - type: object
-              required: [folio, creada_en]
+              required: [folio, creada_en, cambio]
               properties:
                 folio: { type: string }
                 creada_en: { type: string, format: date-time }
+                cambio: { type: [string, 'null'], description: El id del cambio. }
         cierre:
           description: |
             ADR-091. Cómo se cerró un título cancelado (`cierre.md`); null en los demás estados. `sello` es null hasta que
@@ -7842,13 +8627,30 @@ components:
           oneOf:
             - type: 'null'
             - type: object
-              required: [clase, motivo, fecha, pagado_el, referencia, huella, sello]
+              required: [clase, motivo, fecha, pagado_el, referencia, cambio, huella, sello]
               properties:
                 clase: { type: string, enum: [pagado, sustituido, cancelado] }
                 motivo: { type: string, enum: [pago_total, sustitucion, acuerdo_partes, resolucion_judicial] }
                 fecha: { type: string, format: date-time, description: Cuándo se canceló. }
-                pagado_el: { type: [string, 'null'], format: date, description: Fecha del último pago; sólo en `pagado`. }
-                referencia: { type: [string, 'null'], description: 'En `sustituido`, el folio nuevo.' }
+                pagado_el: { type: [string, 'null'], format: date, description: 'Qué día se liquidó, según quien lo dijo, o la fecha del último pago anotado; sólo en `pagado`.' }
+                referencia: { type: [string, 'null'], description: 'En `sustituido`, el folio nuevo o, si fueron varios, el id del cambio.' }
+                cambio:
+                  description: ADR-151. Por cuáles se cambió, como quedaron ese día.
+                  oneOf:
+                    - type: 'null'
+                    - type: object
+                      required: [id, nuevos]
+                      properties:
+                        id: { type: string }
+                        nuevos:
+                          type: array
+                          items:
+                            type: object
+                            required: [folio, importe, a_la_orden_de]
+                            properties:
+                              folio: { type: string }
+                              importe: { $ref: './schemas/titulo-pagare.schema.json#/$defs/dinero' }
+                              a_la_orden_de: { type: string }
                 huella:
                   description: Huella de cierre. Con ella se dibuja el sello.
                   allOf: [{ $ref: './schemas/titulo-pagare.schema.json#/$defs/hash' }]
@@ -7873,6 +8675,7 @@ components:
           format: uri
           description: Un solo uso. No compartir ni guardar en bitácoras.
         expira_en: { type: string, format: date-time }
+        correo_enviado: { type: boolean, description: 'Con `enviar_por: correo`, si salió. En falso, entrega tú la liga: no se vuelve a intentar (ADR-174).' }
         verificacion_identidad:
           type: object
           required: [requerida, estado]
@@ -7930,6 +8733,7 @@ components:
             nombre: { type: string }
             rfc: { type: string }
             curp: { type: string }
+            representante: { type: string, description: 'El nombre de quien firma por la empresa, si se dijo.' }
         espacio: { type: integer, minimum: 1 }
         clase: { type: string, enum: [propiedad, procuracion, garantia] }
         endosatario:
@@ -8198,6 +9002,52 @@ components:
           type: array
           minItems: 1
           items: { $ref: '#/components/schemas/Anclaje' }
+        renovaciones:
+          type: array
+          description: >-
+            Las veces que se renovó el sello del lote, de la primera a la última (ADR-169, eventos.md §4.7). Vacío durante el primer año. Con ellas
+            la prueba vale aunque ya haya vencido el certificado de quien puso el sello original.
+          items: { $ref: '#/components/schemas/RenovacionSello' }
+
+    RenovacionSello:
+      type: object
+      required: [cabecera, huella, indice, camino, fecha, sello]
+      properties:
+        cabecera:
+          type: object
+          required: [formato, numero, creada_en, ambiente, cantidad, arbol, raiz, anterior]
+          properties:
+            formato: { type: string, const: titula.renovacion/0.1 }
+            numero: { type: integer, minimum: 1 }
+            creada_en: { type: string, format: date-time }
+            ambiente: { type: string, enum: [sandbox, produccion] }
+            cantidad: { type: integer, minimum: 1, description: Cuántos sellos cubre. }
+            arbol: { type: string, const: rfc9162-sha256 }
+            raiz: { $ref: './schemas/titulo-pagare.schema.json#/$defs/hash' }
+            anterior:
+              oneOf:
+                - type: 'null'
+                - $ref: './schemas/titulo-pagare.schema.json#/$defs/hash'
+        huella:
+          $ref: './schemas/titulo-pagare.schema.json#/$defs/hash'
+          description: SHA-256 de la cabecera serializada con JCS. Es lo que se volvió a sellar.
+        indice: { type: integer, minimum: 0, description: Posición del sello anterior en esta renovación. }
+        camino:
+          type: array
+          description: Hermanos desde el sello anterior hasta la raíz, como en `camino` de la prueba.
+          items:
+            type: object
+            required: [lado, hash]
+            properties:
+              lado:
+                type: string
+                enum: [izquierda, derecha]
+              hash: { type: string, pattern: '^[0-9a-f]{64}$' }
+        fecha: { type: string, format: date-time }
+        sello:
+          type: string
+          contentEncoding: base64
+          description: Sello RFC 3161 en DER.
 
     Anclaje:
       type: object
@@ -8339,6 +9189,19 @@ components:
           type: object
           description: El aviso tal como llegó.
 
+    AvisoEntregado:
+      type: object
+      description: Lo que Titula manda a tu destino. En qué va su entrega se ve en `listarAvisos`.
+      required: [id, creado_en, evento]
+      properties:
+        id: { type: string }
+        creado_en: { type: string, format: date-time }
+        evento:
+          oneOf:
+            - $ref: './schemas/evento.schema.json'
+            - $ref: '#/components/schemas/AvisoConsumo'
+            - $ref: '#/components/schemas/Novedad'
+
     Aviso:
       type: object
       required: [id, creado_en, evento, estado, intentos]
@@ -8373,8 +9236,8 @@ components:
     AvisoConsumo:
       description: |
         ADR-113. Tu organización llegó al 80 % (`cerca`) o al 100 % (`alcanzado`) de los pagarés de su plan o de su tope de
-        gasto. Se manda una vez por mes, concepto y nivel; otra vez si cambia el límite. No es un evento de un título: no
-        está en ninguna cadena.
+        gasto. Se manda una vez por mes, concepto y nivel; otra vez si cambia el límite. Si el plan se paga por año, lo de sus
+        pagarés se avisa una vez en el año (ADR-154). No es un evento de un título: no está en ninguna cadena.
       type: object
       additionalProperties: false
       required: [id, tipo, ocurrido_en, datos]
@@ -8388,6 +9251,7 @@ components:
           required: [mes, concepto, usado, limite, plan, quedan_en_paquetes]
           properties:
             mes: { type: string, pattern: '^20[0-9]{2}-(0[1-9]|1[0-2])$' }
+            periodo: { type: string, enum: [mes, anio], description: De cuándo a cuándo se cuenta `usado` (ADR-154). }
             concepto:
               type: string
               enum: [titulos, tope_gasto]
@@ -8552,8 +9416,19 @@ components:
           description: ADR-133. Todas las firmas, también las de avales y endosos posteriores, con la persona que firmó por cada empresa.
           items:
             type: object
-            required: [rol, nombre, quien_firmo, nivel_firma, firmada_en]
+            required: [rol, nombre, quien_firmo, nivel_firma, firmada_en, ante_el_sat]
             properties:
+              ante_el_sat:
+                description: ADR-105. Lo que contestó el SAT sobre esa e.firma. Null si no se le preguntó, como con un certificado de la sesión.
+                oneOf:
+                  - type: 'null'
+                  - type: object
+                    required: [al_firmar, revocada_en]
+                    properties:
+                      al_firmar:
+                        enum: [vigente, por_confirmar, revocada]
+                        description: '`por_confirmar`: al firmar no contestó y se le vuelve a preguntar. `revocada`: contestó después que ya lo estaba.'
+                      revocada_en: { type: [string, 'null'], format: date-time }
               rol: { type: string, enum: [suscriptor, aval, endosante, acreedor_prendario] }
               nombre: { type: [string, 'null'], description: La persona o empresa que se obliga o endosa. }
               quien_firmo:
@@ -8594,6 +9469,13 @@ components:
         status: { type: integer }
         detail: { type: string }
         instance: { type: string }
+        faltan:
+          type: object
+          description: En `plan` (ADR-154), lo que hace falta comprar con `comprar` para hacer lo que se pidió, si no tienes un plan.
+          required: [titulos, verificaciones]
+          properties:
+            titulos: { type: integer, minimum: 0 }
+            verificaciones: { type: integer, minimum: 0 }
         cuenta:
           type: object
           description: En `otra-cuenta` (ADR-134), a cuál llegó el SPEI y el endoso de su titular.

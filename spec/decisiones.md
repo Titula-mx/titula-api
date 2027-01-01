@@ -30,7 +30,7 @@ Los clientes piden tokens de acceso (JWT, RFC 9068) al servidor de autorización
 Cada aviso se entrega al menos una vez, en el orden en que se registraron los eventos, firmado con HMAC (`Titula-Firma`). El receptor deduplica por `Titula-Aviso-Id` y ordena por la secuencia del evento. Sólo un 2xx cuenta como entregado; los reintentos duran hasta 4 días y después el aviso se recupera con `GET /v1/avisos` durante 30 días.
 
 ## ADR-019 · Verificación de identidad del firmante
-Quien pide la sesión de firma puede exigir verificar la identidad del firmante (`verificar_identidad`): INE, prueba de vida y cotejo contra Lista Nominal y RENAPO, con un proveedor especializado. Sin verificación aprobada no se puede firmar. Titula guarda el resultado, no las imágenes.
+Quien pide la sesión de firma puede exigir verificar la identidad del firmante (`verificar_identidad`): INE, prueba de vida y cotejo contra Lista Nominal y RENAPO, con un proveedor especializado. Sin verificación aprobada no se puede firmar. Titula guarda el resultado y, cifrado, el reporte del proveedor, que puede traer la INE y el rostro (ADR-140).
 
 ## ADR-020 · Constancia NOM-151 del título
 Al emitirse, el PDF con todas las firmas recibe una constancia de conservación NOM-151 de un prestador de servicios de certificación acreditado. Al prestador sólo viaja la huella del documento, ningún dato personal.
@@ -170,7 +170,7 @@ Cada ruta de la API está clasificada por quién puede usarla, y una prueba auto
 Titula despliega la imagen por su digest, no por una etiqueta, y revisa la imagen completa (Python y sistema operativo) en cada cambio y cada semana.
 
 ## ADR-070 · Doble aprobación de cancelaciones
-Cancelar un pagaré por pago total o por acuerdo de las partes pide la aprobación de una segunda persona, salvo una integración cuyos pagos se validaron por SPEI. La organización puede apagarla; el cambio queda registrado.
+Cancelar un pagaré por pago total o por acuerdo de las partes pide la aprobación de una segunda persona, también si lo manda una integración (ADR-150). La organización puede apagarla; el cambio queda registrado.
 
 ## ADR-071 · Bitácora de seguridad y alertas
 Titula registra los eventos de seguridad (accesos rechazados, cancelaciones, endosos, cambios de personas, de políticas y de destinos de avisos) sin datos personales, y avisa cuando aparecen patrones fuera de lo normal.
@@ -350,13 +350,10 @@ Al aprobarse una verificación, Titula guarda el reporte del proveedor. Puede tr
 Quien tiene los pagarés le da el cobro a quien quiera, se lo quita y se lo da a otro cuando quiera. `cambiarQuienCobra` lo hace con una firma para todos los que cobra una persona, o para los que digas: en cada pagaré termina el encargo de `de` y empieza el de `a`. Con `a: null` sólo se lo quitas. Queda como un lote de endosos por firmar, todos o ninguno; revísalo antes con `revisarLoteEndoso` y `de`. En la cadena de cada pagaré quedan `procuracion.cancelada` y `endoso.registrado`, con el mismo `operacion_id`. `motivo` e `instruccion` son opcionales y sólo los ve quien los puso: Titula no pide la causa ni la revisa. Al firmarse le llega a cada deudor un aviso con motivo `cobranza`, que dice quién lo atiende y que la cuenta en la que paga no cambia. Todavía no existe en producción.
 
 ## ADR-142 · Cómo va lo que cobra otro: límites, suplente y quien revisa
-`listarCarterasEncargadas` trae los pagarés que alguien cobra por encargo de su dueño, agrupados por quién los cobra. No se dan de alta: salen de los endosos en procuración. Cada organización ve las suyas según su papel: `dueno`, `administrador`, `revisor` o `suplente`. `obtenerCobranza` compara, pago por pago, lo que cobró el administrador en un mes con lo que llegó a la cuenta de cobro del dueño. El SPEI de un deudor a esa cuenta cuadra solo; lo demás se declara con `declararDeposito`, que busca el SPEI por la suma exacta. El dueño pone límites con `ponerLimitesCartera` y, si uno se pasa, le llega un correo; Titula no le quita el cobro a nadie. Con `designarEnCartera` propone a un suplente o a quien revise, que aceptan con `responderDesignacion`. El administrador y quien revisa entregan su reporte con `entregarReporteCartera`: un PDF con constancia NOM-151, sin e.firma. A quien revisa, las personas físicas le salen sin nombre salvo que el dueño diga otra cosa. Todavía no existe en producción.
+`listarCarterasEncargadas` trae los pagarés que alguien cobra por encargo de su dueño, agrupados por quién los cobra. No se dan de alta: salen de los endosos en procuración. Cada organización ve las suyas según su papel: `dueno`, `administrador`, `revisor` o `suplente`. `listarPorDevolver` dice cuáles ya vencieron y no se han devuelto, cuáles pidió cancelar quien cobra porque ya se liquidaron y cuáles sigue cobrando, que él lo dice con `decirSigueEnCobro` (ADR-150). En desuso: `obtenerCobranza` compara, pago por pago, lo que cobró el administrador en un mes con lo que llegó a la cuenta de cobro del dueño. El SPEI de un deudor a esa cuenta cuadra solo; lo demás se declara con `declararDeposito`, que busca el SPEI por la suma exacta. El dueño pone límites con `ponerLimitesCartera` y, si uno se pasa, le llega un correo; Titula no le quita el cobro a nadie. Con `designarEnCartera` propone a un suplente o a quien revise, que aceptan con `responderDesignacion`. El administrador y quien revisa entregan su reporte con `entregarReporteCartera`: un PDF con constancia NOM-151, sin e.firma. A quien revisa, las personas físicas le salen sin nombre salvo que el dueño diga otra cosa. Todavía no existe en producción.
 
-## ADR-143 · El complemento de administración y el tamaño de los lotes
-Endosar, dar el cobro, liberar una garantía o avisar a los deudores se puede con cualquier plan, y también con la bóveda sin costo, de uno en uno. Quitar el cobro se puede siempre, de uno o de todos. Lo que depende del plan es cuántos caben en una firma: 25 en Profesional y 200 en Institucional; `revisarLoteEndoso` lo dice en `por_firma`. Lo de ADR-142 (límites, cobrado contra depositado, suplente, quien revise y reportes) es del dueño de los pagarés: viene en Institucional hasta 500, o se agrega a cualquier plan o a la bóveda con `comprar`. `listarComplementos` da los precios y lo que se paga hoy, que es lo que queda del mes. Cada mes se cobra un tramo; cuál, lo dice ADR-144. A quien cobra, revisa o es suplente no le cuesta. `cambiarComplemento` lo quita al terminar el mes. La relación de lo que recibiste, la de una fecha anterior y compartirla piden Profesional o el complemento; cada endoso por separado se ve siempre. Una organización del sandbox sin plan no tiene límites.
-
-## ADR-144 · El complemento se cobra por el máximo del mes
-El tramo de «Administración de cartera» sale del máximo de pagarés que otros te cobraron a la vez en el mes, no de los que había el día 1. El mes en que lo agregas pagas lo que queda, y si subes de tramo, la diferencia por esos mismos días. Bajar no baja el mes: cuenta para el siguiente. La diferencia nunca se cobra al momento: va en la siguiente mensualidad o, si quitas el complemento, al terminar el mes. Antes de dar el cobro de más, `listarComplementos` con `mas` dice cuánto subiría (`con_mas.sube`) y cuántos caben sin que suba (`con_mas.caben`); si subió, sale además un correo a quien administra. `obtenerConsumo` dice cuántos fueron, qué día (`maximo_en`), lo que tocaba al empezar y lo que se cobra. Quien tiene la administración por su plan no paga más ese mes.
+## ADR-143 · Qué se puede siempre y cuántos caben en una firma
+Endosar, dar el cobro, liberar una garantía o avisar a los deudores se puede con cualquier plan, y también con la bóveda sin costo, de uno en uno. Quitar el cobro se puede siempre, de uno o de todos. Lo que depende del plan es cuántos caben en una firma: 25 en Profesional y 200 en Institucional; `revisarLoteEndoso` lo dice en `por_firma`. La relación de lo que recibiste, la de una fecha anterior y compartirla piden Profesional; cada endoso por separado se ve siempre. Una organización del sandbox sin plan no tiene límites.
 
 ## ADR-145 · Titula anota los pagos; no calcula los intereses
 Titula gestiona el pagaré: quién lo firmó, quién lo tiene, quién lo cobra, cuánto se le ha pagado y cómo se cancela o se exhibe. No es el sistema de tu cartera: no devenga intereses, no reparte los pagos entre conceptos y no lleva estados de cuenta. `saldo` es el importe del pagaré menos los pagos anotados, no lo que se debe con intereses; esa cifra la lleva tu sistema. `obtenerAdeudo` da una referencia para preparar una demanda y no cambia el registro.
@@ -366,3 +363,66 @@ En el sandbox, los títulos nuevos usan la v10 del pagaré simple (v9 en su vers
 
 ## ADR-147 · Cuánto fue a capital, y quién dice que ya no se debe nada
 En `registrarPago` y en `responderAvisoPago`, `a_capital` dice cuánto del pago fue a la Suma Principal; el `saldo` baja sólo por eso. El importe puede ser mayor que el `saldo`: lo demás queda como intereses y accesorios, sin desglosar. Si no lo mandas, el `saldo` baja por todo el pago y `circulacion.pagos` trae `a_capital: null`. Cuando el capital llega a cero en un pagaré que pacta intereses o que ya había vencido, hay que mandar `queda_pagado`; sin él, 422. Con `false` el pagaré sigue vivo, `circulacion.reserva_intereses` es `true` y puedes anotar pagos con `a_capital` en cero. Si después decides no cobrar los intereses, cancélalo por `pago_total`. Para demandar, sube tu liquidación con `subirDocumento` (`tipo: liquidacion`) y manda su huella en `descargarPaqueteDemanda`: va en lugar de la cuenta de referencia de Titula.
+
+## ADR-150 · Titula no lleva la cuenta de lo que se debe
+Titula dice si un pagaré vale, quién lo tiene, quién lo cobra y cómo se exhibe. Cuánto se debe lo lleva tu sistema. Cuando el crédito se liquida, llama a `cancelarTitulo` con `motivo: pago_total` y `pagado_el`: ya no hace falta haber anotado los pagos. El pagaré se cancela y el deudor lo recupera con su sello. Con la doble aprobación encendida, responde 202 y lo aprueba otra persona; apágala con `cambiarDobleAprobacion` si quieres que tu sistema los devuelva solo. Quien cobra por encargo lo puede pedir con la misma operación, y lo resuelve el dueño. `registrarPago` se queda para anotar un abono, que es opcional y conviene antes de endosar: `medio` ya no es obligatorio. Buscar un SPEI, los avisos de pago, los depósitos, los límites, los reportes de cobranza y `obtenerAdeudo` quedan en desuso y no llegan a producción.
+
+## ADR-151 · Cambiar unos pagarés por otros
+`crearCambio` cambia de 1 a 25 pagarés del mismo deudor por entre 1 y 10 nuevos. Con uno que sale y varios que entran, lo divide; con varios y uno, los junta. Los nuevos copian al deudor, los avales, el lugar de pago, el vencimiento y los intereses del anterior, salvo que mandes otros, y no pueden sumar más de lo que falta de los anteriores. Cada uno puede salir a tu nombre o al de otra empresa que ya tenga bóveda. Pide la firma con `crearSesionFirma` sobre cualquiera de los nuevos: la misma liga los firma todos. Cuando firma el último, los nuevos nacen y los anteriores se cancelan, todos o ninguno; mientras tanto, los anteriores siguen valiendo. `papel` sirve para pasar a Titula un pagaré que tienes en papel: el electrónico empieza a valer cuando el deudor confirma, con la liga de `devolverPapel`, que ya recibió el suyo. `retirarCambio` lo deja sin efecto. Está en revisión legal; por ahora sólo existe en el sandbox.
+
+## ADR-152 · La administración de cartera no cuesta
+Ver cuáles de tus pagarés vencieron sin devolverse, poner un suplente, pedir que alguien revise y escribirse con quien cobra se puede siempre: con cualquier plan, con la bóveda sin costo y con el plan suspendido, sin límite de pagarés. En `listarCarterasEncargadas` y en los planes, `administracion` queda en desuso: `true` y `null`. Entre el 29 de diciembre de 2026 y esta versión se vendió aparte en el sandbox; `comprar` ya no la acepta, `listarComplementos` contesta una lista vacía y `cambiarComplemento`, 409.
+
+## ADR-153 · Emitir sin plan, con pagarés sueltos
+Quien sólo tiene su bóveda sin costo puede emitir, dividir, juntar o pasar del papel si compra los pagarés que va a crear, sin mensualidad. Con `comprar` y `concepto: paquete`, `titulos` es cuántos quiere, desde uno; valen 12 meses. `obtenerPlan` dice en `sueltos` cuántos le quedan y a cómo están. Uno se aparta al crearlo y se gasta cuando nace; si se anula, regresa. Con `concepto: plan` también puede contratar un plan desde su cuenta. Antes de la primera compra, una persona que administra verifica su identidad una sola vez con `verificarIdentidadOrganizacion`. Crear pagarés con un sistema sigue pidiendo Profesional.
+
+## ADR-154 · Se cobran dos cosas: el pagaré que creas y la persona que verificas
+La regla es la misma con cualquier plan y con la bóveda sin costo. Endosos, avales, garantías, encargos de cobro y cancelaciones vienen incluidos. Verificar a una persona con su INE y su rostro cuesta lo mismo para todos: la paga quien pide la firma, cuenta cuando firma y una sola vez por liga, aunque con ella firme varios pagarés. Con un plan se cobra con el consumo del mes. Sin plan se compra antes, en `comprar`, con `verificaciones`; `obtenerPlan` dice cuántas quedan en `sueltos.verificaciones`. Si algo falta, la respuesta es 403 con `faltan`: cuántos pagarés y cuántas verificaciones. Un plan se puede pagar por año con `periodo: anio`: diez meses por doce, con los pagarés del año juntos desde el primer día. Los paquetes de 25, 100 y 500 ya no se venden; los comprados valen hasta su fecha. En desuso: `endoso_o_aval` (siempre `0.00`), `paquetes` en `listarPlanes` (siempre vacío) y `costo` en `revisarLoteEndoso` (siempre null).
+
+## ADR-155 · Extinguir un pagaré siempre pide poder cancelarlo
+Un cambio (`crearCambio` con `anteriores`) y un pagaré que sustituye a otro (`crearTitulo` con `sustituye`) cancelan los anteriores: además de `titulos:emitir` piden `titulos:cancelar`, y `titulos:endosar` si alguno sale a la orden de otro. A una persona se le pide haber entrado hace poco con su segundo factor. Con la doble aprobación encendida, si los nuevos suman menos o alguno sale a la orden de otro, el cambio nace `por_aprobar` y otra persona llama a `aprobarCambio`. Uno en garantía no se sustituye. El abono que deja el capital en cero abre una solicitud de cancelación, en lugar de cerrar el pagaré, si lo anota quien cobra por encargo o si la doble aprobación está encendida.
+
+## ADR-156 · Se firma con la e.firma, no con el sello digital de facturar
+Titula rechaza con 422 el certificado de sello digital (CSD) del SAT, aunque sea de la misma empresa.
+
+## ADR-157 · Que uno no detenga a los demás, y que lo caído se diga
+Nadie espera un pagaré ocupado más de 15 segundos: `409` con `type` `ocupado` y `Retry-After`. Una operación con la misma `Idempotency-Key` que sigue en curso contesta `409` `en-curso`; si la primera se quedó a medias, a los 10 minutos se puede repetir, y si sí se había hecho contesta `ya-se-hizo` sin repetirla. Si el proveedor que verifica identidades o el que sella la hora no contesta, la respuesta es `503`, no se registró nada y se vuelve a intentar. Si tu destino de avisos no contesta, todos los avisos que lo esperan se posponen juntos.
+
+## ADR-158 · Topes a lo que llega
+El cuerpo es un objeto JSON en UTF-8, sin caracteres nulos y sin anidar de más. Los errores de forma dicen qué campo y qué corregir. Un `500` trae `rastreo`: mándanoslo y con eso lo encontramos. Las respuestas que se guardan para tus reintentos van cifradas con una clave que sale de tu propia `Idempotency-Key`, y se borran a los 30 días. Mientras el texto del pagaré no esté aprobado, emitir en producción contesta `503`.
+
+## ADR-159 · Qué prueba un expediente y qué no
+El verificador abierto da tres resultados: `integro` (sale con 0), `incompleto` (2: nada se contradice, pero falta algo) y `no_pasa` (1). Exige que cada prueba de inclusión sea de un evento de la cadena, que cada evento tenga la suya y que venga cada documento que los eventos citan. Dice hasta qué evento y qué día prueba el expediente: lo posterior sólo lo sabe el registro, así que siempre hay que consultar el folio.
+
+## ADR-160 · Lo que leen el juez y el deudor dice todo lo que Titula sabe
+La consulta judicial dice si ya se pidió cancelar el pagaré y qué día se dijo que se liquidó, cómo terminó, por cuáles se cambió y de cuál viene. En cada firma, `ante_el_sat` dice qué contestó el SAT sobre esa e.firma: `vigente`, `por_confirmar` o `revocada`. El estado del pagaré no cambia por eso.
+
+## ADR-161 · Suspender no cambia lo comprado, y sólo se descuenta lo que se pagó
+Al pagar un año se descuenta lo que te quedaba por usar, hasta donde lo hayas pagado. Lo que emitas entre pedir el cobro y pagarlo sale del año.
+
+## ADR-163 · Lo que está en desuso no llega a producción
+Quince operaciones marcadas como `x-solo-sandbox` sólo existen en el sandbox. No las uses en algo nuevo. Producción le pregunta al SAT, en cada firma, si la e.firma está revocada.
+
+## ADR-164 · La liga usada, y las firmas que no llegaron a ser un pagaré
+Después de firmar, la liga sólo dice que ya se firmó; quien firmó se queda con otra para seguir su pagaré, que Titula no conoce. Mientras un pagaré no nace, o si se anuló con firmas puestas, el PDF se entrega sin ellas y no hay expediente.
+
+## ADR-165 · Quién lo hizo
+Cada operación que cambia algo, y cada descarga de un PDF o de un expediente, queda anotada con la persona o el cliente de API que la hizo. El administrador la consulta con `listarBitacora`. No se puede borrar.
+
+## ADR-167 · Testigos fuera del alcance de quien administra la base
+La cabecera y el sello de cada lote se copian a un almacén aparte donde nada se puede borrar ni cambiar durante 20 años, y se comparan todos los días. Así, borrar un acto ya sellado se nota aunque lo haga alguien de Titula.
+
+## ADR-169 · Los sellos de los lotes se renuevan cada año
+El certificado de quien pone un sello de tiempo vence. Antes de eso, Titula sella otra vez los sellos anteriores. La prueba de inclusión trae `renovaciones`, y el verificador abierto comprueba la cadena completa sin preguntarle a Titula. Un expediente que bajaste antes de una renovación sigue siendo válido mientras valga su sello; si es de hace años, baja otro.
+
+## ADR-173 · A dónde transferir, y quién no pudo
+Un cobro por SPEI trae `transferencia`: CLABE, banco y referencia, para enseñarlos en tu propia pantalla. En el sandbox la CLABE son dieciocho ceros. `listarBitacora` dice de qué pagaré se trata cada renglón y anota también lo que una persona intentó sin tener permiso (`resultado` 403).
+
+## ADR-174 · La liga de firma puede salir por correo
+`crearSesionFirma` y `crearSesionFirmaLote` con `enviar_por: correo` y `correo` le mandan la liga a quien firma. `correo_enviado` dice si salió; la `url` se devuelve siempre. Titula no guarda la dirección. Hasta cinco veces en 24 horas a un mismo firmante y 200 por organización; después responde 429.
+
+## ADR-175 · A quien mandó las ligas se le avisa cuando ya se firmó
+Si una persona manda las ligas por correo desde la consola, recibe un correo cuando firma el último. A un cliente de API no se le escribe: se entera por webhook.
+
+## ADR-176 · Permiso antes de ver la INE y el rostro
+Antes de abrir la cámara, la persona lee para qué se usan su INE y su rostro, quién los guarda y qué pasa si no quiere, y lo autoriza. Titula guarda el texto y la hora. Si el paso lo pinta tu sistema, enseña `permiso` completo y manda su `huella`; en la liga de firma lo hace la página de Titula.

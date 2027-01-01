@@ -1,0 +1,29 @@
+{
+  "plantilla_id": "pl_pagare_simple",
+  "importe": { "monto": "150000.00", "moneda": "MXN" },
+  "beneficiario": { "tipo": "moral", "nombre": "Acreedora de Ejemplo, S.A. de C.V., SOFOM, E.N.R.", "rfc": "EJE150101AB1" },
+  "suscriptores": [
+    {
+      "persona": { "tipo": "moral", "nombre": "Deudora de Ejemplo, S.A. de C.V.", "rfc": "DEJ180505XY2" },
+      "representante": {
+        "persona": { "tipo": "fisica", "nombre": "Juana Pérez López", "curp": "PELJ800101MDFRPN09" },
+        "poder": { "tipo": "escritura_publica", "numero": "12345", "fecha": "2023-05-10", "fedatario": "Notario Público 00 de la Ciudad de México" }
+      },
+      "nivel_firma": "A2",
+      "contacto": { "correo": "juana@deudora.example" }
+    }
+  ],
+  "avalistas": [
+    {
+      "firmante": { "persona": { "tipo": "fisica", "nombre": "Juana Pérez López", "curp": "PELJ800101MDFRPN09" }, "nivel_firma": "A2" },
+      "avalado": "DEJ180505XY2"
+    }
+  ],
+  "vencimiento": { "clase": "dia_fijo", "fecha": "2030-05-27" },
+  "lugar_pago": { "municipio": "Miguel Hidalgo", "entidad": "Ciudad de México", "pais": "MX" },
+  "intereses": {
+    "ordinario": { "tipo": "fija", "valor": "24.00", "periodo": "anual", "base_dias": 360 },
+    "moratorio": { "tipo": "fija", "valor": "3.00", "periodo": "mensual", "base_dias": 360 }
+  },
+  "referencia_externa": "CRED-000123"
+}

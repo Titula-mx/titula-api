@@ -137,6 +137,7 @@
       "pattern": "^TT-[0-9A-HJKMNP-TV-Z]{26}$",
       "description": "Folio del pagaré que éste sustituye (ADR-040). Al emitirse este título, el anterior se cancela con el motivo sustitucion."
     },
+    "cambio": { "$ref": "#/$defs/cambio" },
     "metadatos": {
       "type": "object",
       "maxProperties": 20,
@@ -381,6 +382,32 @@
       },
       "if": { "properties": { "tipo": { "const": "variable" } } },
       "then": { "required": ["referencia"] }
+    },
+    "cambio": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "numero", "total"],
+      "oneOf": [{ "required": ["anteriores"] }, { "required": ["papel"] }],
+      "description": "De qué pagarés viene, cuando nació de un cambio (ADR-151). Todos los nuevos del cambio nacen y todos los anteriores se cancelan en el mismo acto.",
+      "properties": {
+        "id": { "type": "string", "pattern": "^cb_[0-9A-HJKMNP-TV-Z]{26}$" },
+        "numero": { "type": "integer", "minimum": 1, "maximum": 10 },
+        "total": { "type": "integer", "minimum": 1, "maximum": 10 },
+        "anteriores": {
+          "type": "array", "minItems": 1, "maxItems": 25, "uniqueItems": true,
+          "items": { "type": "string", "pattern": "^TT-[0-9A-HJKMNP-TV-Z]{26}$" }
+        },
+        "papel": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["importe", "fecha_suscripcion"],
+          "description": "El pagaré en papel que éste reemplaza, según quien lo tiene.",
+          "properties": {
+            "importe": { "$ref": "#/$defs/dinero" },
+            "fecha_suscripcion": { "type": "string", "format": "date" }
+          }
+        }
+      }
     },
     "serie": {
       "type": "object",

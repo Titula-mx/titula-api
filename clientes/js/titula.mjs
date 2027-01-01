@@ -68,6 +68,14 @@ export const OPERACIONES = Object.freeze({
   descargarActaLote: op("GET", "/v1/endosos-por-lote/{lote_id}/acta", { respuesta: "binaria" }),
   liberarGarantia: op("POST", "/v1/titulos/{folio}/liberacion", { idempotencia: true }),
   crearLoteLiberacion: op("POST", "/v1/liberaciones-por-lote", { idempotencia: true }),
+  crearCambio: op("POST", "/v1/cambios", { idempotencia: true }),
+  listarCambios: op("GET", "/v1/cambios"),
+  obtenerCambio: op("GET", "/v1/cambios/{cambio_id}"),
+  retirarCambio: op("POST", "/v1/cambios/{cambio_id}/retiro"),
+  aprobarCambio: op("POST", "/v1/cambios/{cambio_id}/aprobacion"),
+  devolverPapel: op("POST", "/v1/cambios/{cambio_id}/papel-devuelto"),
+  obtenerPapelDevuelto: op("GET", "/v1/papel-devuelto/{token}", { publica: true }),
+  confirmarPapelDevuelto: op("POST", "/v1/papel-devuelto/{token}/confirmacion", { publica: true }),
   cancelarProcuracion: op("POST", "/v1/titulos/{folio}/procuraciones/{operacion_id}/cancelacion", { idempotencia: true }),
   pedirLiberacion: op("POST", "/v1/titulos/{folio}/peticiones-liberacion", { idempotencia: true }),
   listarPeticionesLiberacion: op("GET", "/v1/titulos/{folio}/peticiones-liberacion"),
@@ -88,6 +96,8 @@ export const OPERACIONES = Object.freeze({
   listarReportesCartera: op("GET", "/v1/carteras-encargadas/{cartera_id}/reportes"),
   entregarReporteCartera: op("POST", "/v1/carteras-encargadas/{cartera_id}/reportes", { idempotencia: true }),
   descargarReporteCartera: op("GET", "/v1/carteras-encargadas/{cartera_id}/reportes/{reporte_id}", { respuesta: "binaria" }),
+  listarPorDevolver: op("GET", "/v1/carteras-encargadas/{cartera_id}/por-devolver"),
+  decirSigueEnCobro: op("POST", "/v1/carteras-encargadas/{cartera_id}/en-cobro"),
   listarMensajesCartera: op("GET", "/v1/carteras-encargadas/{cartera_id}/mensajes"),
   escribirEnCartera: op("POST", "/v1/carteras-encargadas/{cartera_id}/mensajes", { idempotencia: true }),
   designarEnCartera: op("POST", "/v1/carteras-encargadas/{cartera_id}/designaciones", { idempotencia: true }),
@@ -190,6 +200,7 @@ export const OPERACIONES = Object.freeze({
   listarPlanes: op("GET", "/v1/planes"),
   listarComplementos: op("GET", "/v1/organizacion/complementos"),
   cambiarComplemento: op("PUT", "/v1/organizacion/complementos/{complemento}"),
+  listarBitacora: op("GET", "/v1/organizacion/bitacora"),
   ponerTopeGasto: op("PUT", "/v1/organizacion/tope-gasto"),
   obtenerMarca: op("GET", "/v1/organizacion/marca"),
   obtenerOferta: op("GET", "/v1/contratacion/oferta", { publica: true }),
@@ -204,6 +215,8 @@ export const OPERACIONES = Object.freeze({
   terminarRecuperacion: op("POST", "/v1/recuperaciones/{token}/acceso", { publica: true }),
   detenerRecuperacion: op("POST", "/v1/recuperaciones/{token}/detencion", { publica: true }),
   pagarContratacion: op("POST", "/v1/contrataciones/{token}/cobro", { publica: true }),
+  obtenerIdentidadOrganizacion: op("GET", "/v1/organizacion/identidad"),
+  verificarIdentidadOrganizacion: op("POST", "/v1/organizacion/identidad"),
   listarCompras: op("GET", "/v1/organizacion/compras"),
   comprar: op("POST", "/v1/organizacion/compras", { idempotencia: true }),
   crearMarca: op("POST", "/v1/organizacion/marca", { idempotencia: true }),
@@ -337,6 +350,14 @@ export class ErrorUso extends Error {
  * @property {OperacionDescarga} descargarActaLote  El acta firmada, en PDF, con la lista adentro.
  * @property {Operacion} liberarGarantia  Quien tiene el pagaré en garantía lo suelta (ADR-124). Exige `idempotencia`.
  * @property {Operacion} crearLoteLiberacion  Libera de 1 a 200 pagarés de un mismo dueño; se firma como un lote. Exige `idempotencia`.
+ * @property {Operacion} crearCambio  Cambia unos pagarés por otros: divide, junta o pasa uno del papel (ADR-151). Exige `idempotencia`.
+ * @property {Operacion} listarCambios
+ * @property {Operacion} obtenerCambio
+ * @property {Operacion} retirarCambio  Anula los nuevos, y los anteriores vuelven a circular.
+ * @property {Operacion} aprobarCambio  Con la doble aprobación encendida, otra persona aprueba el cambio (ADR-155).
+ * @property {Operacion} devolverPapel  Da la liga con la que el deudor confirma que ya tiene su pagaré en papel.
+ * @property {Operacion} obtenerPapelDevuelto  Con el secreto de esa liga.
+ * @property {Operacion} confirmarPapelDevuelto  En ese momento nace el electrónico.
  * @property {Operacion} cancelarProcuracion  Quita un encargo de cobro. Exige `idempotencia`.
  * @property {Operacion} pedirLiberacion  El dueño le pide a quien lo tiene en garantía que lo libere. Exige `idempotencia`.
  * @property {Operacion} listarPeticionesLiberacion  Las de un título, abiertas o no.
@@ -357,6 +378,8 @@ export class ErrorUso extends Error {
  * @property {Operacion} listarReportesCartera  Los reportes entregados.
  * @property {Operacion} entregarReporteCartera  Entregarle al dueño el reporte del mes. Exige `idempotencia`.
  * @property {OperacionDescarga} descargarReporteCartera  Un reporte, en PDF.
+ * @property {Operacion} listarPorDevolver  Los que cobra otro, ya vencieron y no se han devuelto (ADR-150).
+ * @property {Operacion} decirSigueEnCobro  Lo dice quien cobra, de un pagaré vencido que no se ha pagado.
  * @property {Operacion} listarMensajesCartera  Los mensajes de una cartera.
  * @property {Operacion} escribirEnCartera  Preguntarle a quien cobra, o avisarle al dueño. Exige `idempotencia`.
  * @property {Operacion} designarEnCartera  Proponer a un suplente, o a quien revise. Exige `idempotencia`.
@@ -389,7 +412,7 @@ export class ErrorUso extends Error {
  * @property {Operacion} obtenerEntrega  Con el `token` de la liga: lo que ve quien va a recibir.
  * @property {Operacion} rechazarEntrega  Con el `token` de la liga.
  * @property {Operacion} abrirBoveda  Con el `token` de la liga. Empieza el alta, sin costo.
- * @property {Operacion} registrarPago  Exige `idempotencia`. `a_capital` y, al llegar a cero, `queda_pagado` (ADR-147).
+ * @property {Operacion} registrarPago  Anota un abono; es opcional (ADR-150). Exige `idempotencia`.
  * @property {Operacion} cancelarTitulo  Exige `idempotencia`. Por resolución judicial registra una solicitud (202).
  * @property {Operacion} revisarCancelacion  Exige `idempotencia`. Sólo una persona distinta de quien pidió (ADR-039, ADR-070).
  * @property {Operacion} listarOperacionesDelTitulo  Avales y endosos del título que inició este cliente (ADR-041).
@@ -454,9 +477,10 @@ export class ErrorUso extends Error {
  * @property {Operacion} obtenerPlan  El plan y lo que incluye (ADR-096).
  * @property {Operacion} obtenerConsumo  Lo usado en un mes y lo que se cobra aparte (ADR-096).
  * @property {Operacion} obtenerDetalleConsumo  El consumo del mes, folio por folio (ADR-096).
- * @property {Operacion} listarPlanes  Planes y paquetes en venta (ADR-096).
- * @property {Operacion} listarComplementos  Lo que se puede agregar a tu plan (ADR-143). Con `mas`, cuánto sube el mes si das a cobrar otros tantos (ADR-144).
- * @property {Operacion} cambiarComplemento  Sólo personas con organizacion:administrar (ADR-143).
+ * @property {Operacion} listarBitacora  Quién hizo qué: cada cambio y cada descarga, con la persona o el cliente de API (ADR-165).
+ * @property {Operacion} listarPlanes  Planes en venta, al mes y al año (ADR-096 y ADR-154).
+ * @property {Operacion} listarComplementos  En desuso (ADR-152): contesta una lista vacía.
+ * @property {Operacion} cambiarComplemento  En desuso (ADR-152): contesta 409.
  * @property {Operacion} ponerTopeGasto  Sólo personas con organizacion:administrar (ADR-096).
  * @property {Operacion} obtenerOferta  Pública: los planes para quien no es cliente (ADR-098).
  * @property {Operacion} crearContratacion  Pública. El `token` sólo viene aquí (ADR-098).
@@ -470,8 +494,10 @@ export class ErrorUso extends Error {
  * @property {Operacion} verificarIdentidadRecuperacion  Pública, con el secreto del correo (ADR-103).
  * @property {Operacion} terminarRecuperacion  Pública, con el secreto del correo (ADR-103).
  * @property {Operacion} detenerRecuperacion  Pública, con el secreto para detener (ADR-103).
+ * @property {Operacion} obtenerIdentidadOrganizacion  En qué va la de quien administra; hace falta antes de la primera compra sin plan (ADR-153).
+ * @property {Operacion} verificarIdentidadOrganizacion  Sólo personas con organizacion:administrar (ADR-153).
  * @property {Operacion} listarCompras  Paquetes y cambios de plan (ADR-098).
- * @property {Operacion} comprar  Sólo personas con organizacion:administrar. Exige `idempotencia` (ADR-098).
+ * @property {Operacion} comprar  Pagarés sueltos, verificaciones o un plan. Sólo personas con organizacion:administrar. Exige `idempotencia` (ADR-098).
  * @property {Operacion} obtenerMarca  La marca de la organización (ADR-051).
  * @property {Operacion} crearMarca  Sólo personas con organizacion:administrar. Exige `idempotencia` (ADR-051).
  * @property {Operacion} cambiarPapel  Con qué papel se ve el pagaré en pantalla; el elegido viene en `obtenerMarca` (ADR-117).
@@ -895,8 +921,10 @@ export function crearCliente(opciones = /** @type {OpcionesCliente} */ ({})) {
         await r.body?.cancel?.();
         continue;
       }
-      if (reintentable && REINTENTAR.has(r.status) && intento < reintentos) {
-        const espera = Number(r.headers.get("Retry-After"));
+      // Un 409 casi siempre es definitivo; el de una operación que sigue en curso, o un pagaré ocupado, no (ADR-157).
+      const ocupado = r.status === 409 && /\/(en-curso|ocupado)$/.test((await r.clone().json().catch(() => null))?.type ?? "");
+      if (reintentable && (ocupado || REINTENTAR.has(r.status)) && intento < reintentos) {
+        const espera = parseFloat(r.headers.get("Retry-After") ?? "");
         await r.body?.cancel?.();
         await esperar(Number.isFinite(espera) && espera >= 0 ? Math.min(espera * 1000, 5000) : 300 * 2 ** intento);
         continue;

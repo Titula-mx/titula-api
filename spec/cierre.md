@@ -6,8 +6,8 @@ Un pagaré se cierra con el evento `titulo.cancelado` (ADR-091). Ese evento, no 
 
 | Clase | Motivo | Sello | Se devuelve al suscriptor |
 |---|---|---|---|
-| `pagado` | `pago_total` | PAGADO, verde, con la fecha del último pago y el importe | Sí |
-| `sustituido` | `sustitucion` | SUSTITUIDO, azul tinta, con el folio nuevo abreviado | Sí |
+| `pagado` | `pago_total` | PAGADO, verde, con el día en que se liquidó, según quien lo tiene (ADR-150), y el importe | Sí |
+| `sustituido` | `sustitucion` | SUSTITUIDO, azul tinta, con el folio nuevo abreviado o, si se cambió por varios (ADR-151), cuántos son | Sí |
 | `cancelado` | `acuerdo_partes`, `resolucion_judicial` | CANCELADO, azul tinta, con el motivo | No |
 
 Una resolución judicial puede cancelar un título extraviado sin extinguir la deuda. Por eso esa clase no dice que esté pagado ni se le entrega al suscriptor.
